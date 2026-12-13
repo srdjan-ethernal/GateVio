@@ -1,0 +1,257 @@
+namespace Gatevio.Web.Data;
+
+// ---------------------------------------------------------------------------
+// Gatevio domain model.
+//
+// DESIGN RULE #1 — Gatevio never stores a license plate.
+// The MachineCanSee edge unit reads plates only where the GateGuardX access
+// product needs them. Gatevio receives anonymous, classified counts. Parking
+// dwell/turnover needs vehicle continuity, so the edge sends a salted,
+// rotating token (VehicleToken) that cannot be reversed to a plate.
+//
+// DESIGN RULE #2 — No enforcement. There is no violation, citation, fine,
+// penalty or payment entity anywhere in this model, by design.
+// ---------------------------------------------------------------------------
+
+public enum CustomerKind
+{
+    City, County, StateDot, Mpo, Consultancy, MediaOwner, RealEstate, ParkingOperator
+}
+
+public enum SiteKind
+{
+    Intersection, Corridor, Trail, ParkingLot, AdScreen, WorkZone
+}
+
+public enum SensorStatus { Online, Degraded, Offline, Maintenance }
+
+/// <summary>Road user classes the edge model distinguishes.</summary>
+public enum RoadUserClass
+{
+    Car, Truck, Bus, Motorcycle, Bicycle, Pedestrian, Scooter
+}
+
+public enum Approach { North, East, South, West }
+
+public enum TurnMovement { Left, Through, Right, UTurn }
+
+/// <summary>Surrogate-safety observations. Observational only — never a violation.</summary>
+public enum SafetyEventKind
+{
+    VehicleVehicleConflict,
+    VehiclePedestrianConflict,
+    VehicleCyclistConflict,
+    WrongWayMovement,
+    HardBraking
+}
+
+/// <summary>Product lines from the Gatevio strategy (A = public sector, B = commercial).</summary>
+public enum Product
+{
+    A1_ContinuousCounts,
+    A2_SafetyAnalytics,
+    A3_ActiveModes,
+    A4_BeforeAfter,
+    B1_AudienceMeasurement,
+    B2_ParkingAnalytics
+}
+
+public enum ReportKind
+{
+    CountSummary, TurningMovement, ActiveModes, BeforeAfter, SafetyRanking, Audience, ParkingUtilisation
+}
+
+// --- organisations ---------------------------------------------------------
+
+public class Customer
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public CustomerKind Kind { get; set; }
+    public string ContactName { get; set; } = "";
+    public string ContactEmail { get; set; } = "";
+    public string Region { get; set; } = "";
+    /// <summary>Grant programme the public-sector purchase is funded from, if any.</summary>
+    public string? FundingProgramme { get; set; }
+    public DateTime CreatedOn { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public List<Site> Sites { get; set; } = new();
+    public List<Subscription> Subscriptions { get; set; } = new();
+}
+
+// --- physical estate -------------------------------------------------------
+
+public class Site
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
+    public string Name { get; set; } = "";
+    public SiteKind Kind { get; set; }
+    public string Address { get; set; } = "";
+    public string City { get; set; } = "";
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+
+    /// <summary>Parking only: total stalls.</summary>
+    public int? Capacity { get; set; }
+    /// <summary>Ad screen only: direction traffic faces the screen from.</summary>
+    public string? ScreenFacing { get; set; }
+    /// <summary>Posted speed limit in km/h, used to flag speeding-prone geometry (analysis only).</summary>
+    public int? SpeedLimitKph { get; set; }
+
+    /// <summary>Set when the site is part of a before/after study.</summary>
+    public DateTime? InterventionDate { get; set; }
+    public string? InterventionNote { get; set; }
+
+    public DateTime CommissionedOn { get; set; }
+    public bool IsActive { get; set; } = true;
+
+    public List<Sensor> Sensors { get; set; } = new();
+}
+
+public class Sensor
+{
+    public int Id { get; set; }
+    public int SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public string Serial { get; set; } = "";
+    public string Model { get; set; } = "MCS-EdgeVision 2";
+    public SensorStatus Status { get; set; }
+    public DateTime InstalledOn { get; set; }
+    public DateTime LastSeenUtc { get; set; }
+    public string FirmwareVersion { get; set; } = "";
+
+    /// <summary>How long the unit can keep counting with no backhaul (MCS offline buffer).</summary>
+    public int OfflineBufferHours { get; set; } = 72;
+    /// <summary>Buckets held on device, not yet synced.</summary>
+    public int PendingSyncBuckets { get; set; }
+    public double Uptime30Day { get; set; } = 1.0;
+}
+
+// --- measurements ----------------------------------------------------------
+
+/// <summary>Classified volume for one 15-minute bucket, one class, one approach.</summary>
+public class CountBucket
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public int SensorId { get; set; }
+    public DateTime BucketStartUtc { get; set; }
+    public RoadUserClass Class { get; set; }
+    public Approach Approach { get; set; }
+    public int Count { get; set; }
+    public double AvgSpeedKph { get; set; }
+}
+
+/// <summary>Turning movement counts, the classic traffic-engineering deliverable.</summary>
+public class TurningCount
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public DateTime BucketStartUtc { get; set; }
+    public Approach Approach { get; set; }
+    public TurnMovement Movement { get; set; }
+    public int Count { get; set; }
+}
+
+public class OccupancySample
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public DateTime CapturedUtc { get; set; }
+    public int Capacity { get; set; }
+    public int Occupied { get; set; }
+}
+
+/// <summary>Parking stay. VehicleToken is a salted rotating hash — never a plate.</summary>
+public class ParkingSession
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public string VehicleToken { get; set; } = "";
+    public DateTime EnteredUtc { get; set; }
+    public DateTime? ExitedUtc { get; set; }
+    public bool IsTenant { get; set; }
+}
+
+/// <summary>Out-of-home audience: real passages converted to verified impressions.</summary>
+public class ImpressionBucket
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public DateTime BucketStartUtc { get; set; }
+    public int VehiclePassages { get; set; }
+    public int BusPassages { get; set; }
+    public int PedestrianPassages { get; set; }
+    /// <summary>Vehicles x occupancy factor (1.9 car / 7.0 bus) + pedestrians.</summary>
+    public double Impressions { get; set; }
+    public double AvgDwellSeconds { get; set; }
+}
+
+/// <summary>Surrogate safety event (near miss). Carries no identity of any road user.</summary>
+public class SafetyEvent
+{
+    public long Id { get; set; }
+    public int SiteId { get; set; }
+    public DateTime OccurredUtc { get; set; }
+    public SafetyEventKind Kind { get; set; }
+    public RoadUserClass PartyA { get; set; }
+    public RoadUserClass PartyB { get; set; }
+    /// <summary>Post-encroachment time, seconds. Lower is more severe.</summary>
+    public double PetSeconds { get; set; }
+    /// <summary>Time to collision at closest approach, seconds.</summary>
+    public double TtcSeconds { get; set; }
+    /// <summary>1 = low, 5 = critical.</summary>
+    public int Severity { get; set; }
+    public bool AtNight { get; set; }
+    public bool WetSurface { get; set; }
+}
+
+// --- commercial ------------------------------------------------------------
+
+public class Subscription
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public int? SiteId { get; set; }
+
+    public Product Product { get; set; }
+    /// <summary>Billable units: sensors, screens or parking lots.</summary>
+    public int Units { get; set; } = 1;
+    public decimal AnnualUnitPriceUsd { get; set; }
+    public DateTime StartsOn { get; set; }
+    public int TermYears { get; set; } = 3;
+    public bool IsActive { get; set; } = true;
+
+    public decimal AnnualValueUsd => Units * AnnualUnitPriceUsd;
+}
+
+public class ApiKey
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+    public string Label { get; set; } = "";
+    public string Key { get; set; } = "";
+    public DateTime CreatedOn { get; set; }
+    public DateTime? LastUsedUtc { get; set; }
+    public long CallCount { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public class ReportRun
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public int? SiteId { get; set; }
+    public ReportKind Kind { get; set; }
+    public DateTime FromUtc { get; set; }
+    public DateTime ToUtc { get; set; }
+    public DateTime GeneratedUtc { get; set; }
+    public string Summary { get; set; } = "";
+}

@@ -1,0 +1,171 @@
+@page "/safety"
+@inject AnalyticsService Analytics
+
+<PageTitle>Gatevio · Safety insights</PageTitle>
+<PageHeader Title="Safety insights"
+            Subtitle="Surrogate conflict analytics — find the dangerous places before a crash does" />
+
+<div class="content">
+    <div class="note privacy mb16">
+        <strong>This is measurement, not enforcement.</strong> Gatevio records that a conflict happened,
+        how close it was and under what conditions. It records nothing about who was involved —
+        no plate, no face, no identity — and nothing here produces a penalty. The output is a
+        prioritised list for engineers and a defensible evidence base for grant applications.
+    </div>
+
+    <div class="filters">
+        <div class="seg">
+            @foreach (var d in new[] { 7, 30, 42 })
+            {
+                <button class="@(_days == d ? "on" : "")" @onclick="() => SetDays(d)">Last @d days</button>
+            }
+        </div>
+    </div>
+
+    <div class="grid g4">
+        <div class="tile">
+            <div class="tile-label">Conflicts observed</div>
+            <div class="tile-value">@_events.Count</div>
+            <div class="tile-foot">Across @_ranking.Count sites</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">High severity</div>
+            <div class="tile-value">@_events.Count(e => e.Severity >= 4)</div>
+            <div class="tile-foot">PET under 1.3 s</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Involving walking or cycling</div>
+            <div class="tile-value">@_vulnerable</div>
+            <div class="tile-foot">@(_events.Count > 0 ? ((double)_vulnerable / _events.Count).ToString("P0") : "—") of all conflicts</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">After dark</div>
+            <div class="tile-value">@_events.Count(e => e.AtNight)</div>
+            <div class="tile-foot">@(_events.Count > 0 ? ((double)_events.Count(e => e.AtNight) / _events.Count).ToString("P0") : "—") of all conflicts</div>
+        </div>
+    </div>
+
+    <div class="grid g-2-1 mt16">
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Sites ranked by conflict rate</h2>
+                <span class="card-note">Severity-weighted, per 100k road users</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Site</th><th class="num">Conflicts</th><th class="num">High sev.</th>
+                        <th class="num">Mean PET</th><th class="num">Exposure</th><th class="num">Rate</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _ranking)
+                    {
+                        <tr>
+                            <td><a href="/sites/@r.SiteId"><strong>@r.Name</strong></a></td>
+                            <td class="num">@r.Events</td>
+                            <td class="num">@r.HighSeverity</td>
+                            <td class="num">@r.AvgPet.ToString("0.00") s</td>
+                            <td class="num muted">@r.Exposure.ToString("N0")</td>
+                            <td class="num"><strong>@r.RatePer100k.ToString("0.00")</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="card-note mt16">
+                Ranking by raw counts just finds the busiest road. Normalising by exposure
+                (measured road users at that site over the same window) is what makes the
+                comparison between a quiet residential crossing and an arterial meaningful.
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Conflict types</h2>
+            </div>
+            <HBarChart Items="_kindItems" Unit="conflicts" ShowShare="true" />
+
+            <div class="card-head mt24">
+                <h2 class="card-title">Severity mix</h2>
+            </div>
+            <HBarChart Items="_sevItems" Unit="conflicts" />
+        </div>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">Most severe observations</h2>
+            <span class="card-note">Closest calls first</span>
+        </div>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>When (local)</th><th>Site</th><th>Type</th>
+                    <th class="num">PET</th><th class="num">TTC</th>
+                    <th>Severity</th><th>Conditions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var e in _events.Take(20))
+                {
+                    <tr>
+                        <td class="nowrap">@SiteClock.ToLocal(e.OccurredUtc).ToString("d MMM HH:mm")</td>
+                        <td><a href="/sites/@e.SiteId">@e.SiteName</a></td>
+                        <td>@Palette.Label(e.Kind)</td>
+                        <td class="num">@e.Pet.ToString("0.00") s</td>
+                        <td class="num">@e.Ttc.ToString("0.00") s</td>
+                        <td><SeverityBadge Severity="e.Severity" /></td>
+                        <td class="muted small">@(e.AtNight ? "Night" : "Day")@(e.Wet ? " · wet" : "")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    int _days = 30;
+    List<SafetyRank> _ranking = new();
+    List<SafetyRow> _events = new();
+    List<(string, double, string?)> _kindItems = new();
+    List<(string, double, string?)> _sevItems = new();
+    int _vulnerable;
+
+    async Task SetDays(int d) { _days = d; await LoadAsync(); }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        var now = DateTime.UtcNow;
+        var from = now.AddDays(-_days);
+
+        _ranking = await Analytics.GetSafetyRankingAsync(from, now);
+        _events = await Analytics.GetSafetyEventsAsync(null, from, now, 500);
+
+        _vulnerable = _events.Count(e =>
+            e.Kind is SafetyEventKind.VehiclePedestrianConflict or SafetyEventKind.VehicleCyclistConflict);
+
+        _kindItems = _events.GroupBy(e => e.Kind)
+            .OrderByDescending(g => g.Count())
+            .Select(g => (Palette.Label(g.Key), (double)g.Count(), (string?)Palette.For(g.Key switch
+            {
+                SafetyEventKind.VehiclePedestrianConflict => RoadUserClass.Pedestrian,
+                SafetyEventKind.VehicleCyclistConflict => RoadUserClass.Bicycle,
+                SafetyEventKind.WrongWayMovement => RoadUserClass.Motorcycle,
+                SafetyEventKind.HardBraking => RoadUserClass.Truck,
+                _ => RoadUserClass.Car
+            })))
+            .ToList();
+
+        _sevItems = new[] { 5, 4, 3, 2, 1 }
+            .Select(s => (SeverityName(s), (double)_events.Count(e => e.Severity == s), (string?)Palette.Severity(s)))
+            .Where(x => x.Item2 > 0)
+            .ToList();
+    }
+
+    static string SeverityName(int s) => s switch
+    {
+        5 => "Critical", 4 => "Serious", 3 => "Moderate", 2 => "Low", _ => "Minimal"
+    };
+}

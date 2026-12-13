@@ -1,0 +1,83 @@
+@* Vertical bars for a discrete distribution (hour of day, severity band).
+   Bars are anchored to the baseline with 4px rounded data-ends and a 2px
+   surface gap between neighbours. One series, so no legend.
+
+   Assembled in C# because Razor reserves the <text> tag. *@
+
+@if (Items is null || Items.Count == 0)
+{
+    <div class="viz-empty">No data for this window.</div>
+}
+else
+{
+    @((MarkupString)Render())
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Label, double Value, string? Color)>? Items { get; set; }
+    [Parameter] public int Height { get; set; } = 240;
+    [Parameter] public string Color { get; set; } = Palette.Series[0];
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public int LabelEvery { get; set; } = 3;
+    [Parameter] public string AriaLabel { get; set; } = "Bar chart";
+
+    static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+    static string F(double v) => v.ToString("0.##", Inv);
+    static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+
+    string Render()
+    {
+        var items = Items!;
+        const double L = 56, R = 18, T = 14;
+        double B = Height - 30;
+        double w = 840 - L - R;
+        double h = B - T;
+
+        double max = items.Max(i => i.Value);
+        double niceMax = NiceCeil(max <= 0 ? 1 : max);
+        double slot = w / items.Count;
+        double barW = Math.Max(2, slot - 2);           // 2px surface gap between bars
+        double radius = Math.Min(4, barW / 2);         // 4px rounded data-end
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"<svg class=\"viz\" viewBox=\"0 0 840 {Height}\" role=\"img\" aria-label=\"{E(AriaLabel)}\" preserveAspectRatio=\"xMidYMid meet\">");
+
+        for (int i = 0; i <= 4; i++)
+        {
+            double v = niceMax * i / 4.0;
+            double y = B - h * v / niceMax;
+            sb.Append($"<line x1=\"{F(L)}\" y1=\"{F(y)}\" x2=\"{F(L + w)}\" y2=\"{F(y)}\" stroke=\"#e7e7e7\" stroke-width=\"1\"/>");
+            sb.Append($"<text x=\"{F(L - 10)}\" y=\"{F(y + 4)}\" text-anchor=\"end\" class=\"viz-tick\">{E(LineChart.FormatShort(v))}</text>");
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            var it = items[i];
+            double bh = h * it.Value / niceMax;
+            double x = L + slot * i + (slot - barW) / 2;
+            double y = B - bh;
+            string fill = it.Color ?? Color;
+            sb.Append($"<g class=\"viz-bar\"><rect x=\"{F(x)}\" y=\"{F(y)}\" width=\"{F(barW)}\" height=\"{F(Math.Max(0, bh))}\" rx=\"{F(radius)}\" fill=\"{fill}\">");
+            sb.Append($"<title>{E(it.Label)} — {E(LineChart.FormatFull(it.Value))} {E(Unit)}</title></rect></g>");
+        }
+
+        sb.Append($"<line x1=\"{F(L)}\" y1=\"{F(B)}\" x2=\"{F(L + w)}\" y2=\"{F(B)}\" stroke=\"#c2c2c2\" stroke-width=\"1\"/>");
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items.Count > 12 && i % LabelEvery != 0) continue;
+            sb.Append($"<text x=\"{F(L + slot * i + slot / 2)}\" y=\"{F(B + 18)}\" text-anchor=\"middle\" class=\"viz-tick\">{E(items[i].Label)}</text>");
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    static double NiceCeil(double v)
+    {
+        var mag = Math.Pow(10, Math.Floor(Math.Log10(v)));
+        var n = v / mag;
+        var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+        return step * mag;
+    }
+}

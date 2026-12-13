@@ -1,0 +1,120 @@
+@page "/parking"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Parking</PageTitle>
+<PageHeader Title="Parking analytics"
+            Subtitle="Live occupancy, turnover and dwell for property owners and operators" />
+
+<div class="content">
+    <div class="note privacy mb16">
+        <strong>No plates stored.</strong> Dwell and turnover need to know that the same vehicle
+        entered and left, not which vehicle it was. The edge unit emits a salted rotating token that
+        cannot be reversed to a plate; Gatevio never receives or stores plate text.
+    </div>
+
+    @if (_lots.Count == 0)
+    {
+        <div class="card"><div class="viz-empty">No parking sites instrumented.</div></div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Stalls monitored</div>
+                <div class="tile-value">@_lots.Sum(l => l.Stats.Capacity).ToString("N0")</div>
+                <div class="tile-foot">Across @_lots.Count locations</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Sessions · 14 d</div>
+                <div class="tile-value">@_lots.Sum(l => l.Stats.Sessions).ToString("N0")</div>
+                <div class="tile-foot">Entries measured</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Mean dwell</div>
+                <div class="tile-value">@(_lots.Count > 0 ? _lots.Average(l => l.Stats.AvgDwellHours).ToString("0.0") : "—")<span class="muted" style="font-size:16px;font-weight:500"> h</span></div>
+                <div class="tile-foot">Blended across lots</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Peak utilisation</div>
+                <div class="tile-value">@(_lots.Count > 0 ? _lots.Max(l => l.PeakShare).ToString("P0") : "—")</div>
+                <div class="tile-foot">Busiest lot, last 14 days</div>
+            </div>
+        </div>
+
+        @foreach (var l in _lots)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">@l.Site.Name</h2>
+                    <span class="card-note">@l.Site.City · @l.Site.Customer?.Name · @l.Stats.Capacity stalls</span>
+                </div>
+                <div class="grid g-2-1">
+                    <div>
+                        <LineChart Points="l.Series" Unit="stalls occupied" Height="220"
+                                   Color="@Palette.Series[2]" AriaLabel="@($"Occupancy at {l.Site.Name}, last 72 hours")" />
+                        <div class="card-note mt8">Last 72 hours · site local time</div>
+                    </div>
+                    <div>
+                        <dl class="kv">
+                            <dt>Peak occupancy</dt>
+                            <dd>@l.Stats.PeakOccupied / @l.Stats.Capacity <span class="muted">(@l.PeakShare.ToString("P0"))</span></dd>
+                            <dt>Sessions · 14 d</dt><dd>@l.Stats.Sessions.ToString("N0")</dd>
+                            <dt>Mean dwell</dt><dd>@l.Stats.AvgDwellHours.ToString("0.0") h</dd>
+                            <dt>Turnover</dt><dd>@l.Stats.TurnoverPerStall.ToString("0.00") per stall / day</dd>
+                            <dt>Tenant share</dt><dd>@l.Stats.TenantShare.ToString("P0")</dd>
+                            <dt>Visitor share</dt><dd>@((1 - l.Stats.TenantShare).ToString("P0"))</dd>
+                        </dl>
+                        <div class="note mt16 small">
+                            @if (l.PeakShare < 0.70)
+                            {
+                                <span><strong>Spare capacity.</strong> Peak utilisation stays under 70%
+                                — there is headroom to lease to non-tenants at peak, or to revisit the
+                                parking ratio on the next asset review.</span>
+                            }
+                            else if (l.PeakShare < 0.88)
+                            {
+                                <span><strong>Healthy utilisation.</strong> Peak sits at
+                                @l.PeakShare.ToString("P0") — high enough to be earning, low enough
+                                that arriving drivers still find a stall.</span>
+                            }
+                            else
+                            {
+                                <span><strong>Near capacity at peak.</strong> Utilisation tops
+                                @l.PeakShare.ToString("P0"); turnover and pricing are the levers
+                                before any structural change.</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    record Lot(Site Site, List<(string, double)> Series, ParkingStats Stats, double PeakShare);
+
+    List<Lot> _lots = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = DateTime.UtcNow;
+        var from = now.AddDays(-14);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var sites = await db.Sites.Include(s => s.Customer)
+            .Where(s => s.Kind == SiteKind.ParkingLot).OrderBy(s => s.Name).ToListAsync();
+
+        foreach (var site in sites)
+        {
+            var stats = await Analytics.GetParkingStatsAsync(site.Id, from, now);
+            var occ = await Analytics.GetOccupancyAsync(site.Id, now.AddHours(-72), now);
+            _lots.Add(new Lot(
+                site,
+                occ.Select(o => (o.LocalTime.ToString("ddd HH:mm"), (double)o.Occupied)).ToList(),
+                stats,
+                stats.Capacity > 0 ? (double)stats.PeakOccupied / stats.Capacity : 0));
+        }
+    }
+}

@@ -1,0 +1,160 @@
+@page "/delivery"
+@inject IDbContextFactory<GatevioDb> DbFactory
+@inject NavigationManager Nav
+
+<PageTitle>Gatevio · Data delivery</PageTitle>
+<PageHeader Title="Data delivery" Subtitle="The product is the data — so the API is the product surface" />
+
+<div class="content">
+    <div class="card">
+        <div class="card-head">
+            <h2 class="card-title">API keys</h2>
+            <span class="card-note">One key per customer · scoped to that customer's sites</span>
+        </div>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Customer</th><th>Label</th><th>Key</th>
+                    <th class="num">Calls</th><th>Last used</th><th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var k in _keys)
+                {
+                    <tr>
+                        <td><strong>@k.Customer?.Name</strong></td>
+                        <td class="muted">@k.Label</td>
+                        <td><code class="inline">@k.Key</code></td>
+                        <td class="num">@k.CallCount.ToString("N0")</td>
+                        <td class="muted small">@(k.LastUsedUtc?.ToString("d MMM HH:mm") ?? "never")</td>
+                        <td>
+                            @if (k.IsActive)
+                            {
+                                <span class="badge good">● Active</span>
+                            }
+                            else
+                            {
+                                <span class="badge mute">· Revoked</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">Endpoints</h2>
+            <span class="card-note">Base <code class="inline">@_baseUrl/v1</code> · header <code class="inline">X-Api-Key</code></span>
+        </div>
+        <table class="data">
+            <thead>
+                <tr><th>Endpoint</th><th>Returns</th><th>Parameters</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var e in Endpoints)
+                {
+                    <tr>
+                        <td><code class="inline">GET @e.Path</code></td>
+                        <td>@e.Returns</td>
+                        <td class="muted small">@e.Params</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="grid g2 mt16">
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Example request</h2></div>
+            <pre class="code">curl -H "X-Api-Key: @(_sampleKey ?? "gv_live_...")" \
+  "@_baseUrl/v1/sites/@(_sampleSiteId)/counts?from=2026-11-13&amp;to=2026-12-13"</pre>
+            <div class="card-note mt8">
+                Keys are scoped: a request for a site the key does not own returns 404,
+                not 403 — the existence of another customer's site is not disclosed.
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Example response</h2></div>
+            <pre class="code">{
+  "site": { "id": @(_sampleSiteId), "name": "Main St &amp; 3rd Ave" },
+  "granularity": "day",
+  "series": [
+    { "date": "2026-12-10", "total": 17643 },
+    { "date": "2026-12-11", "total": 17850 },
+    { "date": "2026-12-12", "total": 14260 }
+  ]
+}</pre>
+        </div>
+    </div>
+
+    <div class="grid g3 mt16">
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Pull</h2></div>
+            <p class="small muted mt0">
+                REST, as above. Query any window up to 400 days at 15-minute or daily
+                granularity, by class or in total. Suits dashboards and ad-hoc analysis.
+            </p>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Scheduled extract</h2></div>
+            <p class="small muted mt0">
+                CSV or Parquet dropped nightly to the customer's own storage, in the
+                column layout their modelling tools already expect. Suits agencies feeding
+                a travel-demand model.
+            </p>
+        </div>
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Reports</h2></div>
+            <p class="small muted mt0">
+                The signed PDF deliverable — count summary, before/after study, active-modes
+                evidence. Suits the grant file and the council meeting.
+                <a href="/reports">Open reports →</a>
+            </p>
+        </div>
+    </div>
+
+    <div class="note privacy mt16">
+        <strong>What the API will never return.</strong> No licence plate, no face, no image of a
+        person or vehicle, no device identifier, no trajectory tied to an individual.
+        The unit of delivery is the count, the conflict and the aggregate — which is also
+        why a procurement privacy review on this product is short.
+    </div>
+</div>
+
+@code {
+    record Ep(string Path, string Returns, string Params);
+
+    static readonly Ep[] Endpoints =
+    {
+        new("/v1/sites", "Sites this key may read", "—"),
+        new("/v1/sites/{id}/counts", "Volume series", "from, to, granularity=day|bucket, class"),
+        new("/v1/sites/{id}/classes", "Modal split", "from, to"),
+        new("/v1/sites/{id}/turning-movements", "Turning counts by approach", "from, to"),
+        new("/v1/sites/{id}/safety", "Surrogate conflict observations", "from, to, limit"),
+        new("/v1/sites/{id}/occupancy", "Parking occupancy samples", "from, to"),
+        new("/v1/sites/{id}/audience", "Verified impressions", "from, to"),
+        new("/v1/health", "Sensor fleet status", "—"),
+    };
+
+    List<ApiKey> _keys = new();
+    string _baseUrl = "";
+    string? _sampleKey;
+    int _sampleSiteId = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _baseUrl = Nav.BaseUri.TrimEnd('/');
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _keys = await db.ApiKeys.Include(k => k.Customer).OrderBy(k => k.Customer!.Name).ToListAsync();
+
+        var first = _keys.FirstOrDefault(k => k.IsActive);
+        _sampleKey = first?.Key;
+        if (first is not null)
+        {
+            var site = await db.Sites.FirstOrDefaultAsync(s => s.CustomerId == first.CustomerId);
+            if (site is not null) _sampleSiteId = site.Id;
+        }
+    }
+}

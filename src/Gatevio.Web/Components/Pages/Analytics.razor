@@ -1,0 +1,153 @@
+@page "/analytics"
+@inject AnalyticsService Svc
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Traffic analytics</PageTitle>
+<PageHeader Title="Traffic analytics" Subtitle="Classified counts, day profiles and speed across the network" />
+
+<div class="content">
+    <div class="filters">
+        <select @bind="_siteId" @bind:after="LoadAsync">
+            <option value="0">All sites</option>
+            @foreach (var s in _sites)
+            {
+                <option value="@s.Id">@s.Name</option>
+            }
+        </select>
+        <div class="seg">
+            @foreach (var d in new[] { 7, 14, 30, 42 })
+            {
+                <button class="@(_days == d ? "on" : "")" @onclick="() => SetDays(d)">@d d</button>
+            }
+        </div>
+        <span class="muted small">
+            @(_siteId == 0 ? "Whole network" : _sites.FirstOrDefault(s => s.Id == _siteId)?.City) ·
+            complete days only
+        </span>
+    </div>
+
+    <div class="grid g4">
+        <div class="tile">
+            <div class="tile-label">Total road users</div>
+            <div class="tile-value">@_total.ToString("N0")</div>
+            <div class="tile-foot">@((_total / Math.Max(1, _days)).ToString("N0")) per day</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Busiest day</div>
+            <div class="tile-value">@(_peakDay?.Total.ToString("N0") ?? "â€”")</div>
+            <div class="tile-foot">@(_peakDay?.Day.ToString("dddd d MMM") ?? "")</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Active modes share</div>
+            <div class="tile-value">@_activeShare.ToString("P1")</div>
+            <div class="tile-foot">Walking, cycling and scooters</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Heavy vehicle share</div>
+            <div class="tile-value">@_heavyShare.ToString("P1")</div>
+            <div class="tile-foot">Trucks and buses</div>
+        </div>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">Daily volume</h2>
+            <span class="card-note">@_days days</span>
+        </div>
+        <LineChart Points="_daily" Unit="road users" Height="250" AriaLabel="Daily volume" />
+    </div>
+
+    <div class="grid g2 mt16">
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Average day profile</h2>
+                <span class="card-note">Mean per hour · site local time</span>
+            </div>
+            <BarChart Items="_hourItems" Unit="road users / hour" Height="220" LabelEvery="2"
+                      AriaLabel="Average hourly profile" />
+        </div>
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Modal split</h2>
+                <span class="card-note">Classified at the edge</span>
+            </div>
+            <HBarChart Items="_classItems" Unit="road users" ShowShare="true" />
+        </div>
+    </div>
+
+    @if (_siteId != 0 && _dailyByClass.Count > 0)
+    {
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Active modes over time</h2>
+                <span class="card-note">The series phone-panel data cannot produce</span>
+            </div>
+            <LineChart Points="_dailyByClass" Unit="bicycles" Height="210"
+                       Color="@Palette.For(RoadUserClass.Bicycle)" AriaLabel="Daily bicycle volume" />
+            <div class="legend">
+                <span class="legend-item">
+                    <span class="legend-swatch" style="background:@Palette.For(RoadUserClass.Bicycle)"></span>
+                    Bicycles per day
+                </span>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    List<Site> _sites = new();
+    int _siteId;
+    int _days = 30;
+
+    long _total;
+    DayVolume? _peakDay;
+    double _activeShare, _heavyShare;
+    List<(string, double)> _daily = new();
+    List<(string, double)> _dailyByClass = new();
+    List<(string, double, string?)> _hourItems = new();
+    List<(string, double, string?)> _classItems = new();
+
+    async Task SetDays(int d) { _days = d; await LoadAsync(); }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _sites = await db.Sites.OrderBy(s => s.Name).ToListAsync();
+        await LoadAsync();
+    }
+
+    async Task LoadAsync()
+    {
+        var now = DateTime.UtcNow;
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var dayStart = dayEnd.AddDays(-_days);
+        int? site = _siteId == 0 ? null : _siteId;
+
+        var daily = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd);
+        _daily = daily.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
+        _total = daily.Sum(d => d.Total);
+        _peakDay = daily.OrderByDescending(d => d.Total).FirstOrDefault();
+
+        var mix = await Svc.GetClassMixAsync(site, dayStart, dayEnd);
+        _classItems = mix.Select(m => (Palette.Label(m.Cls), (double)m.Count, (string?)Palette.For(m.Cls))).ToList();
+
+        long all = Math.Max(1, mix.Sum(m => m.Count));
+        _activeShare = mix.Where(m => m.Cls is RoadUserClass.Pedestrian or RoadUserClass.Bicycle or RoadUserClass.Scooter)
+            .Sum(m => m.Count) / (double)all;
+        _heavyShare = mix.Where(m => m.Cls is RoadUserClass.Truck or RoadUserClass.Bus)
+            .Sum(m => m.Count) / (double)all;
+
+        var hours = await Svc.GetHourlyProfileAsync(site, dayStart, dayEnd);
+        var hMax = Math.Max(1, hours.Max(x => x.AvgPerDay));
+        _hourItems = hours.Select(h => ($"{h.Hour:00}", Math.Round(h.AvgPerDay, 0),
+            (string?)Palette.Sequential(h.AvgPerDay / hMax))).ToList();
+
+        if (site is not null)
+        {
+            var bikes = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd, RoadUserClass.Bicycle);
+            _dailyByClass = bikes.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
+        }
+        else _dailyByClass = new();
+    }
+}
+

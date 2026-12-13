@@ -1,0 +1,275 @@
+using Gatevio.Web.Data;
+using Gatevio.Web.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gatevio.Web.Api;
+
+/// <summary>
+/// The Gatevio delivery API. For most customers this — not the dashboard — is
+/// the product: counts flow straight into their own planning tools, ATSPM
+/// feeds, open-data portals or programmatic ad stacks.
+///
+/// Auth is a per-customer X-Api-Key. Every response is scoped to the sites that
+/// key's customer owns, so one key can never read another customer's estate.
+/// </summary>
+public static class ApiEndpoints
+{
+    public static void MapGatevioApi(this WebApplication app)
+    {
+        var v1 = app.MapGroup("/v1").WithTags("Gatevio v1");
+
+        v1.MapGet("/sites", async (HttpContext ctx, IDbContextFactory<GatevioDb> f) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+
+            await using var db = await f.CreateDbContextAsync();
+            var sites = await db.Sites
+                .Where(s => s.CustomerId == customer.Id && s.IsActive)
+                .Select(s => new
+                {
+                    s.Id, s.Name, kind = s.Kind.ToString(), s.City,
+                    s.Latitude, s.Longitude, s.Capacity,
+                    speedLimitKph = s.SpeedLimitKph,
+                    sensors = s.Sensors.Count
+                })
+                .ToListAsync();
+            return Results.Ok(sites);
+        });
+
+        v1.MapGet("/sites/{id:int}/counts", async (
+            int id, DateTime? from, DateTime? to, string? granularity,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 30);
+
+            if (string.Equals(granularity, "bucket", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var db = await f.CreateDbContextAsync();
+                var buckets = await db.CountBuckets
+                    .Where(c => c.SiteId == id && c.BucketStartUtc >= fromUtc && c.BucketStartUtc < toUtc)
+                    .OrderBy(c => c.BucketStartUtc)
+                    .Select(c => new
+                    {
+                        bucketStartUtc = c.BucketStartUtc,
+                        @class = c.Class.ToString(),
+                        approach = c.Approach.ToString(),
+                        count = c.Count,
+                        avgSpeedKph = c.AvgSpeedKph
+                    })
+                    .Take(20_000)
+                    .ToListAsync();
+                return Results.Ok(new { siteId = id, granularity = "15min", from = fromUtc, to = toUtc, buckets });
+            }
+
+            var daily = await analytics.GetDailyVolumeAsync(id, fromUtc, toUtc);
+            return Results.Ok(new
+            {
+                siteId = id, granularity = "day", from = fromUtc, to = toUtc,
+                days = daily.Select(d => new { day = d.Day.ToString("yyyy-MM-dd"), total = d.Total })
+            });
+        });
+
+        v1.MapGet("/sites/{id:int}/classes", async (
+            int id, DateTime? from, DateTime? to,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 30);
+            var mix = await analytics.GetClassMixAsync(id, fromUtc, toUtc);
+            long total = mix.Sum(m => m.Count);
+            return Results.Ok(new
+            {
+                siteId = id, from = fromUtc, to = toUtc, total,
+                classes = mix.Select(m => new
+                {
+                    @class = m.Cls.ToString(),
+                    count = m.Count,
+                    share = total > 0 ? Math.Round((double)m.Count / total, 4) : 0
+                })
+            });
+        });
+
+        v1.MapGet("/sites/{id:int}/safety", async (
+            int id, DateTime? from, DateTime? to,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 30);
+            var events = await analytics.GetSafetyEventsAsync(id, fromUtc, toUtc, 1000);
+            return Results.Ok(new
+            {
+                siteId = id, from = fromUtc, to = toUtc, count = events.Count,
+                note = "Surrogate safety observations. No road user is identified and no enforcement action derives from this data.",
+                events = events.Select(e => new
+                {
+                    occurredUtc = e.OccurredUtc,
+                    kind = e.Kind.ToString(),
+                    parties = new[] { e.PartyA.ToString(), e.PartyB.ToString() },
+                    petSeconds = e.Pet, ttcSeconds = e.Ttc,
+                    severity = e.Severity, atNight = e.AtNight, wetSurface = e.Wet
+                })
+            });
+        });
+
+        v1.MapGet("/sites/{id:int}/occupancy", async (
+            int id, DateTime? from, DateTime? to,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 7);
+            var points = await analytics.GetOccupancyAsync(id, fromUtc, toUtc);
+            var stats = await analytics.GetParkingStatsAsync(id, fromUtc, toUtc);
+            return Results.Ok(new
+            {
+                siteId = id, from = fromUtc, to = toUtc,
+                stats = new
+                {
+                    sessions = stats.Sessions, avgDwellHours = stats.AvgDwellHours,
+                    tenantShare = stats.TenantShare, turnoverPerStallPerDay = stats.TurnoverPerStall,
+                    peakOccupied = stats.PeakOccupied, capacity = stats.Capacity
+                },
+                samples = points.Select(p => new { localTime = p.LocalTime, p.Occupied, p.Capacity })
+            });
+        });
+
+        v1.MapGet("/sites/{id:int}/audience", async (
+            int id, DateTime? from, DateTime? to,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 30);
+            var days = await analytics.GetImpressionDaysAsync(id, fromUtc, toUtc);
+            return Results.Ok(new
+            {
+                siteId = id, from = fromUtc, to = toUtc,
+                methodology = "Measured passages x occupancy factor (1.9 car, 7.0 bus, 1.0 pedestrian). Counted, not modelled.",
+                totalImpressions = days.Sum(d => d.Impressions),
+                days = days.Select(d => new { day = d.Day.ToString("yyyy-MM-dd"), d.Impressions, d.Passages })
+            });
+        });
+
+        v1.MapGet("/sites/{id:int}/turning-movements", async (
+            int id, DateTime? from, DateTime? to,
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var (fromUtc, toUtc) = Window(from, to, 14);
+            var rows = await analytics.GetTurningMovementsAsync(id, fromUtc, toUtc);
+            var peakHour = await analytics.GetPeakHourAsync(id, fromUtc, toUtc);
+            return Results.Ok(new
+            {
+                siteId = id, from = fromUtc, to = toUtc, peakHourLocal = $"{peakHour:00}:00",
+                movements = rows.Select(r => new
+                {
+                    approach = r.Approach.ToString(), movement = r.Movement.ToString(), count = r.Count
+                })
+            });
+        });
+
+        v1.MapGet("/health", () => Results.Ok(new
+        {
+            service = "gatevio",
+            status = "ok",
+            utc = DateTime.UtcNow
+        }));
+
+        app.MapGet("/v1", () => Results.Ok(new
+        {
+            service = "Gatevio delivery API",
+            version = "1.0",
+            auth = "Send your key as the X-Api-Key header.",
+            privacy = "Gatevio stores no licence plates and no personal data. Counts are anonymous and classified at the edge.",
+            endpoints = new[]
+            {
+                "GET /v1/sites",
+                "GET /v1/sites/{id}/counts?from=&to=&granularity=day|bucket",
+                "GET /v1/sites/{id}/classes?from=&to=",
+                "GET /v1/sites/{id}/safety?from=&to=",
+                "GET /v1/sites/{id}/turning-movements?from=&to=",
+                "GET /v1/sites/{id}/occupancy?from=&to=",
+                "GET /v1/sites/{id}/audience?from=&to=",
+                "GET /v1/health"
+            }
+        }));
+    }
+
+    // --- helpers ------------------------------------------------------------
+
+    static IResult Unauthorised() => Results.Json(
+        new { error = "unauthorised", message = "Provide a valid X-Api-Key header." }, statusCode: 401);
+
+    /// <summary>
+    /// Resolves a caller's from/to into a UTC window.
+    ///
+    /// Everything in this platform buckets in SITE local time, so a caller's date
+    /// means a local calendar day — not UTC midnight, and emphatically not the
+    /// server's own timezone, which would silently clip a few hours off each end
+    /// of the window and return partial days at both edges.
+    ///
+    /// A value carrying an explicit UTC offset is honoured as given. A bare date
+    /// is taken as a local day, and `to` then covers that whole day.
+    /// </summary>
+    static (DateTime From, DateTime To) Window(DateTime? from, DateTime? to, int defaultDays)
+    {
+        var toUtc = to is DateTime t ? Resolve(t, endOfLocalDay: true) : DateTime.UtcNow;
+        var fromUtc = from is DateTime ff ? Resolve(ff, endOfLocalDay: false) : toUtc.AddDays(-defaultDays);
+
+        if (fromUtc > toUtc) (fromUtc, toUtc) = (toUtc, fromUtc);
+        // Keep a single request from pulling an unbounded window.
+        if ((toUtc - fromUtc).TotalDays > 400) fromUtc = toUtc.AddDays(-400);
+        return (fromUtc, toUtc);
+
+        static DateTime Resolve(DateTime v, bool endOfLocalDay)
+        {
+            if (v.Kind == DateTimeKind.Utc) return v;
+            // No time component -> a calendar date in site local time.
+            if (v.TimeOfDay == TimeSpan.Zero)
+                return SiteClock.ToUtc(endOfLocalDay ? v.Date.AddDays(1) : v.Date);
+            return SiteClock.ToUtc(v);
+        }
+    }
+
+    static async Task<Customer?> Authenticate(HttpContext ctx, IDbContextFactory<GatevioDb> f)
+    {
+        if (!ctx.Request.Headers.TryGetValue("X-Api-Key", out var provided)) return null;
+        var key = provided.ToString();
+        if (string.IsNullOrWhiteSpace(key)) return null;
+
+        await using var db = await f.CreateDbContextAsync();
+        var apiKey = await db.ApiKeys.Include(k => k.Customer)
+            .FirstOrDefaultAsync(k => k.Key == key && k.IsActive);
+        if (apiKey is null) return null;
+
+        apiKey.LastUsedUtc = DateTime.UtcNow;
+        apiKey.CallCount++;
+        await db.SaveChangesAsync();
+
+        return apiKey.Customer;
+    }
+
+    static async Task<bool> OwnsSite(IDbContextFactory<GatevioDb> f, int customerId, int siteId)
+    {
+        await using var db = await f.CreateDbContextAsync();
+        return await db.Sites.AnyAsync(s => s.Id == siteId && s.CustomerId == customerId);
+    }
+}

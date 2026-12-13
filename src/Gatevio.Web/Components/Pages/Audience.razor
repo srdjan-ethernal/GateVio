@@ -1,0 +1,107 @@
+@page "/audience"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Audience</PageTitle>
+<PageHeader Title="Audience measurement"
+            Subtitle="Verified impressions for out-of-home screens — counted at the screen, not modelled" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>Counted, not modelled.</strong> Industry audience currency is built from mobile-device
+        and connected-car panels expanded by a visibility index. Gatevio counts the vehicles and people
+        that actually passed the screen, classifies each one, and applies published occupancy factors
+        (1.9 car · 7.0 bus · 1.0 pedestrian). The gap between the two numbers is the sales argument.
+    </div>
+
+    @if (_screens.Count == 0)
+    {
+        <div class="card"><div class="viz-empty">No ad screens instrumented.</div></div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Impressions · 30 d</div>
+                <div class="tile-value">@_totalImpressions.ToString("N0")</div>
+                <div class="tile-foot">Across @_screens.Count screens</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Passages · 30 d</div>
+                <div class="tile-value">@_totalPassages.ToString("N0")</div>
+                <div class="tile-foot">Physically counted</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Impressions per passage</div>
+                <div class="tile-value">@(_totalPassages > 0 ? (_totalImpressions / _totalPassages).ToString("0.00") : "—")</div>
+                <div class="tile-foot">Blended occupancy factor</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Daily average</div>
+                <div class="tile-value">@((_totalImpressions / 30).ToString("N0"))</div>
+                <div class="tile-foot">Network-wide impressions per day</div>
+            </div>
+        </div>
+
+        @foreach (var s in _screens)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">@s.Site.Name</h2>
+                    <span class="card-note">@s.Site.ScreenFacing · @s.Site.City · @s.Site.Customer?.Name</span>
+                </div>
+                <div class="grid g-2-1">
+                    <div>
+                        <LineChart Points="s.Series" Unit="impressions" Height="220"
+                                   Color="@Palette.Series[6]" AriaLabel="@($"Daily impressions at {s.Site.Name}")" />
+                    </div>
+                    <div>
+                        <dl class="kv">
+                            <dt>Impressions · 30 d</dt><dd>@s.Impressions.ToString("N0")</dd>
+                            <dt>Passages · 30 d</dt><dd>@s.Passages.ToString("N0")</dd>
+                            <dt>Best day</dt><dd>@(s.BestDay?.Impressions.ToString("N0") ?? "—")</dd>
+                            <dt>Daily average</dt><dd>@((s.Impressions / Math.Max(1, s.Days)).ToString("N0"))</dd>
+                        </dl>
+                        <div class="note privacy mt16 small">
+                            No identity is captured. The unit counts and classifies passing traffic;
+                            nothing links a passage to a person or a vehicle.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    record Screen(Site Site, List<(string, double)> Series, double Impressions, long Passages, int Days, ImpressionDay? BestDay);
+
+    List<Screen> _screens = new();
+    double _totalImpressions;
+    long _totalPassages;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var dayStart = dayEnd.AddDays(-30);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var sites = await db.Sites.Include(s => s.Customer)
+            .Where(s => s.Kind == SiteKind.AdScreen).OrderBy(s => s.Name).ToListAsync();
+
+        foreach (var site in sites)
+        {
+            var days = await Analytics.GetImpressionDaysAsync(site.Id, dayStart, dayEnd);
+            _screens.Add(new Screen(
+                site,
+                days.Select(d => (d.Day.ToString("MMM d"), d.Impressions)).ToList(),
+                days.Sum(d => d.Impressions),
+                days.Sum(d => d.Passages),
+                days.Count,
+                days.OrderByDescending(d => d.Impressions).FirstOrDefault()));
+        }
+
+        _totalImpressions = _screens.Sum(s => s.Impressions);
+        _totalPassages = _screens.Sum(s => s.Passages);
+    }
+}

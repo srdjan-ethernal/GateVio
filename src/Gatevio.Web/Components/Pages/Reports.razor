@@ -1,0 +1,209 @@
+@page "/reports"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Reports</PageTitle>
+<PageHeader Title="Reports" Subtitle="The deliverables customers actually buy" />
+
+<div class="content">
+    <div class="filters">
+        <div class="seg">
+            <button class="@(_tab == "ba" ? "on" : "")" @onclick="@(() => _tab = "ba")">Before / after</button>
+            <button class="@(_tab == "counts" ? "on" : "")" @onclick="@(() => _tab = "counts")">Count summary</button>
+            <button class="@(_tab == "modes" ? "on" : "")" @onclick="@(() => _tab = "modes")">Active modes · grant</button>
+        </div>
+    </div>
+
+    @if (_tab == "ba")
+    {
+        <div class="note mb16">
+            <strong>Matched windows.</strong> The comparison uses equal-length periods either side of
+            the intervention date, measured by the same sensor at the same place. That is what makes
+            the result defensible when someone challenges it.
+        </div>
+
+        @if (_studies.Count == 0)
+        {
+            <div class="card"><div class="viz-empty">No before/after studies configured.</div></div>
+        }
+        else
+        {
+            @foreach (var st in _studies)
+            {
+                <div class="card mt16">
+                    <div class="card-head">
+                        <h2 class="card-title">@st.Site.Name</h2>
+                        <span class="card-note">
+                            @st.Site.InterventionNote · intervention @st.Site.InterventionDate!.Value.ToString("d MMM yyyy")
+                        </span>
+                    </div>
+                    <table class="data">
+                        <thead>
+                            <tr>
+                                <th>Metric</th>
+                                <th class="num">Before</th><th class="num">After</th>
+                                <th class="num">Change</th><th>Reading</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in st.Rows)
+                            {
+                                var pct = r.Before > 0 ? (r.After - r.Before) / r.Before : 0;
+                                var good = IsGood(r.Metric, pct);
+                                <tr>
+                                    <td><strong>@r.Metric</strong></td>
+                                    <td class="num">@r.Before.ToString("N1") <span class="muted small">@r.Unit</span></td>
+                                    <td class="num">@r.After.ToString("N1") <span class="muted small">@r.Unit</span></td>
+                                    <td class="num">
+                                        <span style="font-weight:650;color:@(good ? "#006c10" : "#a52627")">
+                                            @(pct >= 0 ? "+" : "")@pct.ToString("P1")
+                                        </span>
+                                    </td>
+                                    <td class="small muted">@Reading(r.Metric, pct)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    }
+    else if (_tab == "counts")
+    {
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Count summary · last 30 days</h2>
+                <span class="card-note">Every site, every class — the standard data deliverable</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Site</th><th>Type</th>
+                        @foreach (var c in Enum.GetValues<RoadUserClass>())
+                        {
+                            <th class="num">@Palette.Label(c)</th>
+                        }
+                        <th class="num">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _countRows)
+                    {
+                        <tr>
+                            <td><a href="/sites/@row.Site.Id">@row.Site.Name</a></td>
+                            <td><span class="chip">@Palette.Label(row.Site.Kind)</span></td>
+                            @foreach (var c in Enum.GetValues<RoadUserClass>())
+                            {
+                                <td class="num">
+                                    @(row.ByClass.TryGetValue(c, out var v) && v > 0 ? v.ToString("N0") : "—")
+                                </td>
+                            }
+                            <td class="num"><strong>@row.Total.ToString("N0")</strong></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="note mb16">
+            <strong>Built for grant reporting.</strong> Active-transportation programmes require
+            before-and-after counts of walking and cycling as a reporting condition. These are
+            measured counts by mode, not modelled estimates — which is exactly what the condition asks for.
+        </div>
+
+        <div class="card">
+            <div class="card-head">
+                <h2 class="card-title">Active modes by site · last 30 days</h2>
+                <span class="card-note">Walking, cycling and scooters</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Site</th><th>Customer</th><th>Funding programme</th>
+                        <th class="num">Pedestrians</th><th class="num">Bicycles</th>
+                        <th class="num">Scooters</th><th class="num">Active total</th>
+                        <th class="num">Share of all users</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _countRows.Where(r => r.ActiveTotal > 0).OrderByDescending(r => r.ActiveTotal))
+                    {
+                        <tr>
+                            <td><a href="/sites/@row.Site.Id">@row.Site.Name</a></td>
+                            <td class="muted">@row.Site.Customer?.Name</td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(row.Site.Customer?.FundingProgramme))
+                                {
+                                    <span class="chip">@row.Site.Customer!.FundingProgramme</span>
+                                }
+                                else
+                                {
+                                    <span class="muted small">Commercial</span>
+                                }
+                            </td>
+                            <td class="num">@Get(row, RoadUserClass.Pedestrian)</td>
+                            <td class="num">@Get(row, RoadUserClass.Bicycle)</td>
+                            <td class="num">@Get(row, RoadUserClass.Scooter)</td>
+                            <td class="num"><strong>@row.ActiveTotal.ToString("N0")</strong></td>
+                            <td class="num">@(row.Total > 0 ? ((double)row.ActiveTotal / row.Total).ToString("P1") : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    record Study(Site Site, List<BeforeAfterRow> Rows);
+    record CountRow(Site Site, Dictionary<RoadUserClass, long> ByClass, long Total, long ActiveTotal);
+
+    string _tab = "ba";
+    List<Study> _studies = new();
+    List<CountRow> _countRows = new();
+
+    static string Get(CountRow r, RoadUserClass c) =>
+        r.ByClass.TryGetValue(c, out var v) && v > 0 ? v.ToString("N0") : "—";
+
+    static bool IsGood(string metric, double pct) => metric switch
+    {
+        "Cyclists" or "Pedestrians" => pct > 0,
+        "Average speed" or "Conflicts" => pct < 0,
+        _ => true
+    };
+
+    static string Reading(string metric, double pct) => metric switch
+    {
+        "Cyclists" => pct > 0 ? "More people cycling after the change" : "Fewer people cycling",
+        "Pedestrians" => pct > 0 ? "More people walking after the change" : "Fewer people walking",
+        "Average speed" => pct < 0 ? "Traffic calmed" : "Traffic sped up",
+        "Conflicts" => pct < 0 ? "Fewer close calls per day" : "More close calls per day",
+        "Motor vehicles" => pct < 0 ? "Some motor traffic rerouted" : "Motor traffic held up",
+        _ => "Overall throughput"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = DateTime.UtcNow;
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var dayStart = dayEnd.AddDays(-30);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var sites = await db.Sites.Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync();
+
+        foreach (var s in sites.Where(x => x.InterventionDate is not null))
+            _studies.Add(new Study(s, await Analytics.GetBeforeAfterAsync(s.Id, s.InterventionDate!.Value, now)));
+
+        foreach (var s in sites)
+        {
+            var mix = await Analytics.GetClassMixAsync(s.Id, dayStart, dayEnd);
+            var byClass = mix.ToDictionary(m => m.Cls, m => m.Count);
+            long total = mix.Sum(m => m.Count);
+            long active = mix.Where(m => m.Cls is RoadUserClass.Pedestrian or RoadUserClass.Bicycle or RoadUserClass.Scooter)
+                .Sum(m => m.Count);
+            _countRows.Add(new CountRow(s, byClass, total, active));
+        }
+    }
+}

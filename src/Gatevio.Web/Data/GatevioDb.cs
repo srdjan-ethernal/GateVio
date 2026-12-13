@@ -1,0 +1,56 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Gatevio.Web.Data;
+
+public class GatevioDb : DbContext
+{
+    public GatevioDb(DbContextOptions<GatevioDb> options) : base(options) { }
+
+    public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Site> Sites => Set<Site>();
+    public DbSet<Sensor> Sensors => Set<Sensor>();
+    public DbSet<CountBucket> CountBuckets => Set<CountBucket>();
+    public DbSet<TurningCount> TurningCounts => Set<TurningCount>();
+    public DbSet<OccupancySample> OccupancySamples => Set<OccupancySample>();
+    public DbSet<ParkingSession> ParkingSessions => Set<ParkingSession>();
+    public DbSet<ImpressionBucket> ImpressionBuckets => Set<ImpressionBucket>();
+    public DbSet<SafetyEvent> SafetyEvents => Set<SafetyEvent>();
+    public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<Customer>().HasIndex(x => x.Name);
+
+        b.Entity<Site>()
+            .HasOne(x => x.Customer).WithMany(x => x.Sites)
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Site>().HasIndex(x => x.Kind);
+
+        b.Entity<Sensor>()
+            .HasOne(x => x.Site).WithMany(x => x.Sensors)
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Sensor>().HasIndex(x => x.Serial).IsUnique();
+
+        // Hot query path: "give me this site's buckets for a window".
+        b.Entity<CountBucket>().HasIndex(x => new { x.SiteId, x.BucketStartUtc });
+        b.Entity<CountBucket>().HasIndex(x => x.BucketStartUtc);
+
+        b.Entity<TurningCount>().HasIndex(x => new { x.SiteId, x.BucketStartUtc });
+        b.Entity<OccupancySample>().HasIndex(x => new { x.SiteId, x.CapturedUtc });
+        b.Entity<ParkingSession>().HasIndex(x => new { x.SiteId, x.EnteredUtc });
+        b.Entity<ImpressionBucket>().HasIndex(x => new { x.SiteId, x.BucketStartUtc });
+        b.Entity<SafetyEvent>().HasIndex(x => new { x.SiteId, x.OccurredUtc });
+
+        b.Entity<Subscription>()
+            .HasOne(x => x.Customer).WithMany(x => x.Subscriptions)
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Subscription>().Property(x => x.AnnualUnitPriceUsd).HasColumnType("decimal(18,2)");
+
+        b.Entity<ApiKey>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ApiKey>().HasIndex(x => x.Key).IsUnique();
+    }
+}

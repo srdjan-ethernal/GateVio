@@ -1,0 +1,43 @@
+@* Ranked horizontal bars. Built in HTML rather than SVG so the name and value
+   are real text — which is also how this chart satisfies the relief rule for
+   the low-contrast categorical slots: every bar is directly labelled. *@
+
+@if (Items is null || Items.Count == 0)
+{
+    <div class="viz-empty">No data for this window.</div>
+}
+else
+{
+    <div class="hbar">
+        @{
+            double max = Items.Max(i => i.Value);
+            if (max <= 0) max = 1;
+            double total = Items.Sum(i => i.Value);
+        }
+        @foreach (var it in Items)
+        {
+            <div class="hbar-row" title="@it.Label — @LineChart.FormatFull(it.Value) @Unit">
+                <div class="hbar-name">@it.Label</div>
+                <div class="hbar-track">
+                    <div class="hbar-fill" style="width:@(Pct(it.Value, max))%;background:@(it.Color ?? Palette.Series[0])"></div>
+                </div>
+                <div class="hbar-value">
+                    @LineChart.FormatShort(it.Value)
+                    @if (ShowShare && total > 0)
+                    {
+                        <span class="hbar-share">@((it.Value / total).ToString("P1"))</span>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Label, double Value, string? Color)>? Items { get; set; }
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public bool ShowShare { get; set; }
+
+    static string Pct(double v, double max) =>
+        Math.Clamp(v / max * 100, 0, 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

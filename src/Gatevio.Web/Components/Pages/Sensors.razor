@@ -1,0 +1,129 @@
+@page "/sensors"
+@inject IDbContextFactory<GatevioDb> DbFactory
+@implements IDisposable
+
+<PageTitle>Gatevio · Sensor fleet</PageTitle>
+<PageHeader Title="Sensor fleet"
+            Subtitle="MachineCanSee edge units — each one counts locally and keeps counting when the network drops" />
+
+<div class="content">
+    <div class="grid g4">
+        <div class="tile">
+            <div class="tile-label">Online</div>
+            <div class="tile-value">@_sensors.Count(s => s.Status == SensorStatus.Online)</div>
+            <div class="tile-foot">of @_sensors.Count units</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Mean uptime · 30 d</div>
+            <div class="tile-value">@(_sensors.Count > 0 ? _sensors.Average(s => s.Uptime30Day).ToString("P1") : "—")</div>
+            <div class="tile-foot">Across the whole fleet</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Buffered on device</div>
+            <div class="tile-value">@_sensors.Sum(s => s.PendingSyncBuckets)</div>
+            <div class="tile-foot">Intervals waiting to sync</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Firmware spread</div>
+            <div class="tile-value">@_sensors.Select(s => s.FirmwareVersion).Distinct().Count()</div>
+            <div class="tile-foot">@string.Join(" · ", _sensors.GroupBy(s => s.FirmwareVersion).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} ({g.Count()})"))</div>
+        </div>
+    </div>
+
+    <div class="note mt16">
+        <strong>Why offline units still count.</strong> Each unit runs inference on device and holds
+        up to 72 hours of intervals locally. A dropped backhaul costs delivery latency, never data —
+        the buffer drains automatically once the link returns.
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">All units</h2>
+            <span class="card-note">Last seen refreshes every 20 s</span>
+        </div>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Serial</th><th>Model</th><th>Site</th>
+                    <th>Status</th><th>Last seen</th>
+                    <th class="num">Uptime 30 d</th><th class="num">Buffered</th><th>Firmware</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var s in _sensors)
+                {
+                    <tr>
+                        <td><code class="inline">@s.Serial</code></td>
+                        <td class="muted small">@s.Model</td>
+                        <td><a href="/sites/@s.SiteId">@s.Site?.Name</a></td>
+                        <td>
+                            @switch (s.Status)
+                            {
+                                case SensorStatus.Online:
+                                    <span class="badge good">● Online</span>
+                                    break;
+                                case SensorStatus.Degraded:
+                                    <span class="badge warn">⚠ Degraded</span>
+                                    break;
+                                case SensorStatus.Offline:
+                                    <span class="badge crit">⬤ Offline</span>
+                                    break;
+                                default:
+                                    <span class="badge mute">· Maintenance</span>
+                                    break;
+                            }
+                        </td>
+                        <td class="muted small nowrap">@Ago(s.LastSeenUtc)</td>
+                        <td class="num">@s.Uptime30Day.ToString("P1")</td>
+                        <td class="num">
+                            @if (s.PendingSyncBuckets > 0)
+                            {
+                                <span class="badge warn">@s.PendingSyncBuckets</span>
+                            }
+                            else
+                            {
+                                <span class="muted">—</span>
+                            }
+                        </td>
+                        <td class="muted small">@s.FirmwareVersion</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    List<Sensor> _sensors = new();
+    Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        _timer = new Timer(async _ =>
+        {
+            await LoadAsync();
+            await InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+    }
+
+    async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _sensors = await db.Sensors.Include(s => s.Site)
+            .OrderBy(s => s.Status == SensorStatus.Online ? 1 : 0)
+            .ThenBy(s => s.Serial)
+            .ToListAsync();
+    }
+
+    static string Ago(DateTime utc)
+    {
+        var d = DateTime.UtcNow - utc;
+        if (d.TotalSeconds < 90) return $"{(int)d.TotalSeconds}s ago";
+        if (d.TotalMinutes < 90) return $"{(int)d.TotalMinutes} min ago";
+        if (d.TotalHours < 48) return $"{(int)d.TotalHours} h ago";
+        return $"{(int)d.TotalDays} d ago";
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

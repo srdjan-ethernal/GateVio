@@ -1,0 +1,285 @@
+@page "/sites/{Id:int}"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · @(_site?.Name ?? "Site")</PageTitle>
+
+@if (_site is null)
+{
+    <PageHeader Title="Site" />
+    <div class="content"><div class="viz-empty">Loading…</div></div>
+}
+else
+{
+    <PageHeader Title="@_site.Name"
+                Subtitle="@($"{Palette.Label(_site.Kind)} · {_site.Address}, {_site.City} · {_site.Customer?.Name}")" />
+
+    <div class="content">
+        <div class="filters">
+            <div class="seg">
+                @foreach (var d in new[] { 7, 14, 30 })
+                {
+                    <button class="@(_days == d ? "on" : "")" @onclick="() => SetDays(d)">Last @d days</button>
+                }
+            </div>
+            <span class="muted small">@_site.Sensors.Count sensor(s) · commissioned @_site.CommissionedOn.ToString("MMM yyyy")</span>
+        </div>
+
+        @if (_site.InterventionDate is not null)
+        {
+            <div class="note mb16">
+                <strong>Before/after study.</strong> @_site.InterventionNote —
+                intervention @_site.InterventionDate.Value.ToString("d MMM yyyy").
+                <a href="/reports">Open the before/after report →</a>
+            </div>
+        }
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Volume · @_days d</div>
+                <div class="tile-value">@_total.ToString("N0")</div>
+                <div class="tile-foot">@((_total / Math.Max(1, _days)).ToString("N0")) per day</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Busiest hour</div>
+                <div class="tile-value">@($"{_peakHour:00}:00")</div>
+                <div class="tile-foot">Site local time</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Avg vehicle speed</div>
+                <div class="tile-value">@(_avgSpeed > 0 ? _avgSpeed.ToString("0.0") : "—")<span class="muted" style="font-size:16px;font-weight:500"> km/h</span></div>
+                <div class="tile-foot">
+                    @if (_site.SpeedLimitKph is int lim)
+                    {
+                        <span>Posted limit @lim km/h</span>
+                    }
+                    else
+                    {
+                        <span>No posted limit on record</span>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Conflicts · @_days d</div>
+                <div class="tile-value">@_events.Count</div>
+                <div class="tile-foot">@_events.Count(e => e.Severity >= 4) high severity</div>
+            </div>
+        </div>
+
+        <div class="grid g-2-1 mt16">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Daily volume</h2>
+                    <span class="card-note">Complete days only</span>
+                </div>
+                <LineChart Points="_daily" Unit="road users" Height="250"
+                           AriaLabel="@($"Daily volume at {_site.Name}")" />
+            </div>
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Modal split</h2>
+                </div>
+                <HBarChart Items="_classItems" Unit="road users" ShowShare="true" />
+            </div>
+        </div>
+
+        <div class="grid g2 mt16">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Average day profile</h2>
+                    <span class="card-note">Mean per hour · site local time</span>
+                </div>
+                <BarChart Items="_hourItems" Unit="road users / hour" Height="210" LabelEvery="2"
+                          AriaLabel="Average hourly profile" />
+            </div>
+
+            @if (_site.Kind == SiteKind.ParkingLot)
+            {
+                <div class="card">
+                    <div class="card-head">
+                        <h2 class="card-title">Occupancy, last 48 h</h2>
+                        <span class="card-note">@_parking?.Capacity stalls</span>
+                    </div>
+                    <LineChart Points="_occupancy" Unit="stalls occupied" Height="210" Color="@Palette.Series[2]"
+                               AriaLabel="Parking occupancy over the last 48 hours" />
+                    @if (_parking is not null)
+                    {
+                        <dl class="kv mt16">
+                            <dt>Sessions</dt><dd>@_parking.Sessions.ToString("N0")</dd>
+                            <dt>Average dwell</dt><dd>@_parking.AvgDwellHours.ToString("0.0") h</dd>
+                            <dt>Tenant share</dt><dd>@_parking.TenantShare.ToString("P0")</dd>
+                            <dt>Turnover</dt><dd>@_parking.TurnoverPerStall.ToString("0.00") per stall per day</dd>
+                            <dt>Peak occupancy</dt><dd>@_parking.PeakOccupied / @_parking.Capacity</dd>
+                        </dl>
+                    }
+                </div>
+            }
+            else if (_site.Kind == SiteKind.AdScreen)
+            {
+                <div class="card">
+                    <div class="card-head">
+                        <h2 class="card-title">Verified impressions</h2>
+                        <span class="card-note">Counted, not modelled</span>
+                    </div>
+                    <LineChart Points="_impressions" Unit="impressions" Height="210" Color="@Palette.Series[6]"
+                               AriaLabel="Daily verified impressions" />
+                    <div class="note mt16 small">
+                        Passages × occupancy factor (1.9 car · 7.0 bus · 1.0 pedestrian).
+                        Every passage is physically counted at the screen.
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="card">
+                    <div class="card-head">
+                        <h2 class="card-title">Speed by hour</h2>
+                        <span class="card-note">Motorised classes · km/h</span>
+                    </div>
+                    <BarChart Items="_speedItems" Unit="km/h" Height="210" LabelEvery="2"
+                              Color="@Palette.Series[3]" AriaLabel="Average speed by hour" />
+                </div>
+            }
+        </div>
+
+        @if (_turns.Count > 0)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">Turning movement counts</h2>
+                    <span class="card-note">Cars · last @_days days · peak hour @($"{_peakHour:00}:00")</span>
+                </div>
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Approach</th>
+                            <th class="num">Left</th><th class="num">Through</th>
+                            <th class="num">Right</th><th class="num">U-turn</th>
+                            <th class="num">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var g in _turns.GroupBy(t => t.Approach))
+                        {
+                            <tr>
+                                <td><strong>@g.Key</strong></td>
+                                @foreach (var m in Enum.GetValues<TurnMovement>())
+                                {
+                                    <td class="num">@(g.FirstOrDefault(x => x.Movement == m)?.Count.ToString("N0") ?? "—")</td>
+                                }
+                                <td class="num"><strong>@g.Sum(x => x.Count).ToString("N0")</strong></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (_events.Count > 0)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">Safety observations</h2>
+                    <span class="card-note">Surrogate conflicts · no identification, no enforcement</span>
+                </div>
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>When (local)</th><th>Type</th>
+                            <th class="num">PET</th><th class="num">TTC</th>
+                            <th>Severity</th><th>Conditions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in _events.Take(12))
+                        {
+                            <tr>
+                                <td class="nowrap">@SiteClock.ToLocal(e.OccurredUtc).ToString("d MMM HH:mm")</td>
+                                <td>@Palette.Label(e.Kind)</td>
+                                <td class="num">@e.Pet.ToString("0.00") s</td>
+                                <td class="num">@e.Ttc.ToString("0.00") s</td>
+                                <td><SeverityBadge Severity="e.Severity" /></td>
+                                <td class="muted small">
+                                    @(e.AtNight ? "Night" : "Day")@(e.Wet ? " · wet" : "")
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    Site? _site;
+    int _days = 14;
+    long _total;
+    int _peakHour;
+    double _avgSpeed;
+
+    List<(string, double)> _daily = new();
+    List<(string, double)> _occupancy = new();
+    List<(string, double)> _impressions = new();
+    List<(string, double, string?)> _classItems = new();
+    List<(string, double, string?)> _hourItems = new();
+    List<(string, double, string?)> _speedItems = new();
+    List<TurnRow> _turns = new();
+    List<SafetyRow> _events = new();
+
+    async Task SetDays(int d) { _days = d; await LoadAsync(); }
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    async Task LoadAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _site = await db.Sites.Include(s => s.Customer).Include(s => s.Sensors)
+            .FirstOrDefaultAsync(s => s.Id == Id);
+        if (_site is null) return;
+
+        var now = DateTime.UtcNow;
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var dayStart = dayEnd.AddDays(-_days);
+        var from = now.AddDays(-_days);
+
+        var daily = await Analytics.GetDailyVolumeAsync(Id, dayStart, dayEnd);
+        _daily = daily.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
+        _total = daily.Sum(d => d.Total);
+
+        var mix = await Analytics.GetClassMixAsync(Id, from, now);
+        _classItems = mix.Select(m => (Palette.Label(m.Cls), (double)m.Count, (string?)Palette.For(m.Cls))).ToList();
+
+        var hours = await Analytics.GetHourlyProfileAsync(Id, from, now);
+        var hMax = Math.Max(1, hours.Max(x => x.AvgPerDay));
+        _hourItems = hours.Select(h => ($"{h.Hour:00}", Math.Round(h.AvgPerDay, 0),
+            (string?)Palette.Sequential(h.AvgPerDay / hMax))).ToList();
+
+        _peakHour = await Analytics.GetPeakHourAsync(Id, from, now);
+        _events = await Analytics.GetSafetyEventsAsync(Id, from, now);
+
+        var speeds = await Analytics.GetSpeedProfileAsync(Id, from, now);
+        _speedItems = speeds.Select(s => ($"{s.Hour:00}", s.AvgSpeed, (string?)null)).ToList();
+        _avgSpeed = speeds.Count > 0 ? Math.Round(speeds.Average(s => s.AvgSpeed), 1) : 0;
+
+        if (_site.Kind == SiteKind.Intersection)
+            _turns = await Analytics.GetTurningMovementsAsync(Id, from, now);
+
+        if (_site.Kind == SiteKind.ParkingLot)
+        {
+            var occ = await Analytics.GetOccupancyAsync(Id, now.AddHours(-48), now);
+            _occupancy = occ.Select(o => (o.LocalTime.ToString("ddd HH:mm"), (double)o.Occupied)).ToList();
+            _parking = await Analytics.GetParkingStatsAsync(Id, from, now);
+        }
+
+        if (_site.Kind == SiteKind.AdScreen)
+        {
+            var imp = await Analytics.GetImpressionDaysAsync(Id, dayStart, dayEnd);
+            _impressions = imp.Select(i => (i.Day.ToString("MMM d"), i.Impressions)).ToList();
+        }
+    }
+
+    ParkingStats? _parking;
+}

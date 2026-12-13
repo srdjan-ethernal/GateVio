@@ -1,0 +1,12 @@
+@* Status colour never carries meaning alone — every badge ships an icon and a word. *@
+
+<span class="badge @Cls" title="@Title">@Icon @Text</span>
+
+@code {
+    [Parameter, EditorRequired] public int Severity { get; set; }
+
+    string Cls => Severity switch { >= 5 => "crit", 4 => "serious", 3 => "warn", _ => "mute" };
+    string Icon => Severity switch { >= 5 => "⬤", 4 => "◆", 3 => "▲", _ => "·" };
+    string Text => Severity switch { >= 5 => "Critical", 4 => "Serious", 3 => "Moderate", 2 => "Low", _ => "Minimal" };
+    string Title => $"Severity {Severity} of 5 — lower post-encroachment time means a closer call";
+}

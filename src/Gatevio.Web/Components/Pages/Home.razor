@@ -1,0 +1,195 @@
+﻿@page "/"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Dashboard</PageTitle>
+<PageHeader Title="Network overview"
+            Subtitle="@($"{_summary?.Sites ?? 0} measurement sites · live as of {SiteClock.NowLocal:HH:mm} site time")" />
+
+<div class="content">
+    @if (_summary is null)
+    {
+        <div class="viz-empty">Loading measurement network…</div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Road users · 30 days</div>
+                <div class="tile-value">@_summary.Volume30d.ToString("N0")</div>
+                <div class="tile-foot">@_summary.Volume24h.ToString("N0") in the last 24 h</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Sensor fleet</div>
+                <div class="tile-value">@_summary.SensorsOnline<span class="muted" style="font-size:18px;font-weight:500">/@_summary.SensorsTotal</span></div>
+                <div class="tile-foot">
+                    @(_summary.FleetUptime.ToString("P1")) uptime · 30 d
+                    @if (_summary.PendingSyncBuckets > 0)
+                    {
+                        <span class="badge warn" style="margin-left:6px">⚠ @_summary.PendingSyncBuckets buffered</span>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Conflicts · 7 days</div>
+                <div class="tile-value">@_summary.SafetyEvents7d</div>
+                <div class="tile-foot">Surrogate safety events, all sites</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Annual recurring revenue</div>
+                <div class="tile-value">$@_summary.Arr.ToString("N0")</div>
+                <div class="tile-foot">@_customerCount customers · @_subCount subscriptions</div>
+            </div>
+        </div>
+
+        <div class="grid g-2-1 mt16">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Daily volume, all sites</h2>
+                    <span class="card-note">Last 30 days · all road user classes</span>
+                </div>
+                <LineChart Points="_dailySeries" Unit="road users" Height="250"
+                           AriaLabel="Daily measured road users across all sites, last 30 days" />
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Modal split</h2>
+                    <span class="card-note">30 days</span>
+                </div>
+                <HBarChart Items="_classItems" Unit="road users" ShowShare="true" />
+            </div>
+        </div>
+
+        <div class="grid g-2-1 mt16">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Sites by volume</h2>
+                    <span class="card-note">Last 30 days</span>
+                </div>
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Site</th><th>Type</th><th>City</th>
+                            <th style="width:120px">14-day trend</th>
+                            <th class="num">30-day volume</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in _siteVolumes)
+                        {
+                            <tr>
+                                <td><a href="/sites/@s.SiteId">@s.Name</a></td>
+                                <td><span class="chip">@Palette.Label(s.Kind)</span></td>
+                                <td class="muted">@s.City</td>
+                                <td>
+                                    @if (_sparks.TryGetValue(s.SiteId, out var sp))
+                                    {
+                                        <Sparkline Values="sp" AriaLabel="@($"14 day trend for {s.Name}")" />
+                                    }
+                                </td>
+                                <td class="num">@s.Total.ToString("N0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Highest conflict rate</h2>
+                    <span class="card-note">Per 100k road users</span>
+                </div>
+                @if (_safety.Count == 0)
+                {
+                    <div class="viz-empty">No conflicts recorded.</div>
+                }
+                else
+                {
+                    <table class="data">
+                        <thead>
+                            <tr><th>Site</th><th class="num">Events</th><th class="num">Rate</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in _safety.Take(6))
+                            {
+                                <tr>
+                                    <td><a href="/sites/@r.SiteId">@r.Name</a></td>
+                                    <td class="num">
+                                        @r.Events
+                                        @if (r.HighSeverity > 0)
+                                        {
+                                            <span class="badge crit" style="margin-left:5px" title="@r.HighSeverity high-severity">⬤ @r.HighSeverity</span>
+                                        }
+                                    </td>
+                                    <td class="num">@r.RatePer100k.ToString("0.00")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="note privacy mt16 small">
+                        <strong>Observation, not enforcement.</strong> Conflicts are surrogate safety
+                        measurements used to prioritise engineering work. No road user is identified
+                        and no penalty follows from this data.
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Average day profile</h2>
+                <span class="card-note">Mean road users per hour, all sites, last 30 days · site local time</span>
+            </div>
+            <BarChart Items="_hourItems" Unit="road users / hour" Height="220" LabelEvery="2"
+                      AriaLabel="Average hourly profile across all sites" />
+        </div>
+    }
+</div>
+
+@code {
+    FleetSummary? _summary;
+    List<(string, double)> _dailySeries = new();
+    List<(string, double, string?)> _classItems = new();
+    List<(string, double, string?)> _hourItems = new();
+    List<SiteVolume> _siteVolumes = new();
+    List<SafetyRank> _safety = new();
+    Dictionary<int, List<double>> _sparks = new();
+    int _customerCount, _subCount;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = DateTime.UtcNow;
+        var from30 = now.AddDays(-30);
+
+        // Daily aggregates end at local midnight: today is still filling up, and
+        // plotting a partial day next to complete ones reads as a crash.
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var dayStart30 = dayEnd.AddDays(-30);
+        var from14 = dayEnd.AddDays(-14);
+
+        _summary = await Analytics.GetFleetSummaryAsync();
+
+        var daily = await Analytics.GetDailyVolumeAsync(null, dayStart30, dayEnd);
+        _dailySeries = daily.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
+
+        var mix = await Analytics.GetClassMixAsync(null, from30, now);
+        _classItems = mix.Select(m => (Palette.Label(m.Cls), (double)m.Count, (string?)Palette.For(m.Cls))).ToList();
+
+        var hours = await Analytics.GetHourlyProfileAsync(null, from30, now);
+        _hourItems = hours.Select(h => ($"{h.Hour:00}", Math.Round(h.AvgPerDay, 0), (string?)Palette.Sequential(h.AvgPerDay / Math.Max(1, hours.Max(x => x.AvgPerDay))))).ToList();
+
+        _siteVolumes = await Analytics.GetSiteVolumesAsync(from30, now);
+        _safety = await Analytics.GetSafetyRankingAsync(from30, now);
+
+        foreach (var s in _siteVolumes)
+        {
+            var d = await Analytics.GetDailyVolumeAsync(s.SiteId, from14, dayEnd);
+            if (d.Count > 1) _sparks[s.SiteId] = d.Select(x => (double)x.Total).ToList();
+        }
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _customerCount = await db.Customers.CountAsync();
+        _subCount = await db.Subscriptions.CountAsync(s => s.IsActive);
+    }
+}

@@ -1,0 +1,114 @@
+@page "/customers"
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Customers</PageTitle>
+<PageHeader Title="Customers" Subtitle="Subscriptions, funding source and contracted value" />
+
+<div class="content">
+    <div class="grid g4">
+        <div class="tile">
+            <div class="tile-label">Annual recurring revenue</div>
+            <div class="tile-value">$@_arr.ToString("N0")</div>
+            <div class="tile-foot">@_subs.Count active subscriptions</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Customers</div>
+            <div class="tile-value">@_customers.Count</div>
+            <div class="tile-foot">@_customers.Count(c => IsPublic(c.Kind)) public · @_customers.Count(c => !IsPublic(c.Kind)) commercial</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Public-sector ARR</div>
+            <div class="tile-value">$@_publicArr.ToString("N0")</div>
+            <div class="tile-foot">@(_arr > 0 ? (_publicArr / _arr).ToString("P0") : "—") of total</div>
+        </div>
+        <div class="tile">
+            <div class="tile-label">Mean price per unit</div>
+            <div class="tile-value">$@(_subs.Count > 0 ? _subs.Average(s => s.AnnualUnitPriceUsd).ToString("N0") : "—")</div>
+            <div class="tile-foot">Per sensor / screen / lot, per year</div>
+        </div>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">Revenue by product line</h2>
+            <span class="card-note">A = public sector · B = commercial</span>
+        </div>
+        <HBarChart Items="_productItems" Unit="USD per year" ShowShare="true" />
+    </div>
+
+    @foreach (var c in _customers)
+    {
+        var subs = _subs.Where(s => s.CustomerId == c.Id).ToList();
+        <div class="card mt16">
+            <div class="card-head">
+                <div>
+                    <h2 class="card-title">@c.Name</h2>
+                    <div class="card-note">
+                        @c.Kind · @c.Region · @c.ContactName
+                        @if (!string.IsNullOrEmpty(c.FundingProgramme))
+                        {
+                            <span class="chip" style="margin-left:8px">Funded by @c.FundingProgramme</span>
+                        }
+                    </div>
+                </div>
+                <div style="text-align:right">
+                    <div style="font-size:20px;font-weight:680">$@subs.Sum(s => s.AnnualValueUsd).ToString("N0")</div>
+                    <div class="card-note">per year</div>
+                </div>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Product</th><th class="num">Units</th><th class="num">Unit price</th>
+                        <th class="num">Annual value</th><th>Term</th><th>Started</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in subs)
+                    {
+                        <tr>
+                            <td>@Palette.Label(s.Product)</td>
+                            <td class="num">@s.Units</td>
+                            <td class="num">$@s.AnnualUnitPriceUsd.ToString("N0")</td>
+                            <td class="num"><strong>$@s.AnnualValueUsd.ToString("N0")</strong></td>
+                            <td>@s.TermYears yr</td>
+                            <td class="muted">@s.StartsOn.ToString("MMM yyyy")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="card-note mt8">
+                Sites: @string.Join(" · ", _sites.Where(x => x.CustomerId == c.Id).Select(x => x.Name))
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    List<Customer> _customers = new();
+    List<Subscription> _subs = new();
+    List<Site> _sites = new();
+    List<(string, double, string?)> _productItems = new();
+    decimal _arr, _publicArr;
+
+    static bool IsPublic(CustomerKind k) =>
+        k is CustomerKind.City or CustomerKind.County or CustomerKind.StateDot or CustomerKind.Mpo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _customers = await db.Customers.OrderBy(c => c.Name).ToListAsync();
+        _subs = await db.Subscriptions.Where(s => s.IsActive).ToListAsync();
+        _sites = await db.Sites.ToListAsync();
+
+        _arr = _subs.Sum(s => s.AnnualValueUsd);
+        var publicIds = _customers.Where(c => IsPublic(c.Kind)).Select(c => c.Id).ToHashSet();
+        _publicArr = _subs.Where(s => publicIds.Contains(s.CustomerId)).Sum(s => s.AnnualValueUsd);
+
+        _productItems = _subs.GroupBy(s => s.Product)
+            .OrderByDescending(g => g.Sum(s => s.AnnualValueUsd))
+            .Select(g => (Palette.Label(g.Key), (double)g.Sum(s => s.AnnualValueUsd),
+                          (string?)Palette.Series[(int)g.Key % Palette.Series.Length]))
+            .ToList();
+    }
+}

@@ -1,0 +1,152 @@
+@page "/platform"
+
+<PageTitle>Gatevio · Platform</PageTitle>
+<PageHeader Title="Platform" Subtitle="What the hardware does, what the cloud does, and what the product refuses to do" />
+
+<div class="content">
+    <div class="grid g2">
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">The edge — MachineCanSee</h2></div>
+            <p class="small mt0">
+                A ruggedised outdoor unit running computer vision on device, built for 24/7
+                operation in weather. The same core that opens oilfield gates reliably enough
+                to have done it over a million times.
+            </p>
+            <dl class="kv mt16">
+                <dt>Temporal fusion</dt>
+                <dd>Hundreds of frames per subject, fused to one decision — which is why it still
+                    reads in glare, rain and darkness where single-frame systems drop out.</dd>
+                <dt>On-device inference</dt>
+                <dd>Sub-second, on NVIDIA Jetson class hardware. No round trip, no cloud dependency.</dd>
+                <dt>Offline by design</dt>
+                <dd>Counts, classifies and buffers locally for up to 72 hours. Losing the link
+                    costs delivery latency, never data.</dd>
+                <dt>Audit trail</dt>
+                <dd>Every aggregate traces back to the interval, the unit and the firmware
+                    that produced it.</dd>
+            </dl>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">The cloud — Gatevio</h2></div>
+            <p class="small mt0">
+                Multi-site aggregation, analytics and delivery. The hardware produces truth
+                at one location; this turns it into something a planner, an agency or a
+                property owner can act on and buy.
+            </p>
+            <dl class="kv mt16">
+                <dt>Aggregation</dt>
+                <dd>15-minute intervals by class and approach, bucketed in site local time.</dd>
+                <dt>Analytics</dt>
+                <dd>Day profiles, peak hours, modal split, speed, turning movements,
+                    exposure-normalised conflict rates, before/after studies.</dd>
+                <dt>Delivery</dt>
+                <dd>REST API, scheduled extracts, and the report deliverables customers
+                    actually put in a grant file.</dd>
+                <dt>Tenancy</dt>
+                <dd>Every query is scoped by API key to the customer that owns the site.</dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">Where this wins, and where it does not</h2>
+            <span class="card-note">The rule that decides what Gatevio sells</span>
+        </div>
+        <p class="small">
+            If the value of the data comes from <strong>breadth of coverage</strong> — every road in a
+            state, origin-destination across a region — that market belongs to mobile-phone and
+            connected-car panels, and no amount of good hardware wins it. If the value comes from
+            <strong>accuracy, modality or real time at a specific location</strong>, panels physically
+            cannot produce it and this platform can.
+        </p>
+        <table class="data mt16">
+            <thead>
+                <tr><th>Question</th><th>Phone / probe panels</th><th>Gatevio</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>How many vehicles on this corridor, roughly?</td>
+                    <td><span class="badge good">● Strong</span> <span class="muted small">unbeatable coverage</span></td>
+                    <td><span class="badge mute">· Not our market</span></td>
+                </tr>
+                <tr>
+                    <td>Where did these trips start and end, region-wide?</td>
+                    <td><span class="badge good">● Strong</span></td>
+                    <td><span class="badge mute">· Not possible</span></td>
+                </tr>
+                <tr>
+                    <td>Exactly how many people cycled past here today?</td>
+                    <td><span class="badge crit">⬤ Cannot</span> <span class="muted small">panel bias by mode</span></td>
+                    <td><span class="badge good">● Measured</span></td>
+                </tr>
+                <tr>
+                    <td>How many trucks versus cars, classified?</td>
+                    <td><span class="badge crit">⬤ Cannot</span></td>
+                    <td><span class="badge good">● Measured</span></td>
+                </tr>
+                <tr>
+                    <td>How close was that near miss, and at what time of day?</td>
+                    <td><span class="badge crit">⬤ Cannot</span></td>
+                    <td><span class="badge good">● Measured</span></td>
+                </tr>
+                <tr>
+                    <td>What is the count on a road carrying under 1,000 vehicles a day?</td>
+                    <td><span class="badge warn">⚠ Weak</span> <span class="muted small">large error at low volume</span></td>
+                    <td><span class="badge good">● Measured</span></td>
+                </tr>
+                <tr>
+                    <td>Did the new bike lane change behaviour?</td>
+                    <td><span class="badge warn">⚠ Partial</span></td>
+                    <td><span class="badge good">● Measured</span> <span class="muted small">same sensor, both periods</span></td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="grid g2 mt16">
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Two things this product will not do</h2></div>
+            <div class="note privacy">
+                <strong>1 · No enforcement.</strong> There is no violation, citation, fine, penalty or
+                payment concept anywhere in this system — not in the data model, not in the API,
+                not in the reports. Gatevio measures; it never charges the public. That is a
+                product decision, not a configuration setting.
+            </div>
+            <div class="note privacy mt16">
+                <strong>2 · No licence plates.</strong> Counting and classifying needs no identity, so
+                none is kept. Where continuity is genuinely required — knowing a parked vehicle
+                left — the edge emits a salted rotating token that cannot be reversed to a plate.
+                No plate text ever reaches this platform.
+            </div>
+            <p class="small muted mt16">
+                Both constraints are commercial, not only ethical: they remove the objection that
+                kills public-sector deployments, and they shorten the privacy review that every
+                procurement runs.
+            </p>
+        </div>
+
+        <div class="card">
+            <div class="card-head"><h2 class="card-title">Product lines</h2></div>
+            <table class="data">
+                <thead>
+                    <tr><th>Line</th><th>Buyer</th><th>Bought with</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>Continuous counts</strong></td><td>Cities, counties, MPOs</td><td>Operating budget, HSIP</td></tr>
+                    <tr><td><strong>Safety analytics</strong></td><td>Cities, state DOTs</td><td>Safety grants, Vision Zero programmes</td></tr>
+                    <tr><td><strong>Active modes</strong></td><td>Cities, MPOs</td><td>Active transportation funding</td></tr>
+                    <tr><td><strong>Before / after studies</strong></td><td>Any public buyer</td><td>Grant reporting conditions</td></tr>
+                    <tr><td><strong>Audience measurement</strong></td><td>Out-of-home media owners</td><td>Commercial, per screen</td></tr>
+                    <tr><td><strong>Parking analytics</strong></td><td>Property owners, operators</td><td>Commercial, per lot</td></tr>
+                </tbody>
+            </table>
+            <p class="small muted mt16">
+                The public lines are grant-funded, which sets a long but predictable sales cycle;
+                the commercial lines are budget-funded and close faster. Running both is what keeps
+                cash flow independent of the grant calendar.
+            </p>
+        </div>
+    </div>
+</div>

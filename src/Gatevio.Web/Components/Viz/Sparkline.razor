@@ -1,0 +1,25 @@
+@* Table-row sparkline: shape only, no axes, no labels. *@
+
+@if (Values is not null && Values.Count > 1)
+{
+    <svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" role="img" aria-label="@AriaLabel">
+        @{
+            double max = Values.Max(), min = Values.Min();
+            if (Math.Abs(max - min) < 0.0001) max = min + 1;
+            double X(int i) => 120.0 * i / (Values.Count - 1);
+            double Y(double v) => 25 - 22 * (v - min) / (max - min);
+            var d = string.Join(" ", Values.Select((v, i) =>
+                $"{(i == 0 ? "M" : "L")}{X(i).ToString("0.##", Inv)},{Y(v).ToString("0.##", Inv)}"));
+        }
+        <path d="@d" fill="none" stroke="@Color" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"
+              vector-effect="non-scaling-stroke" />
+    </svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<double>? Values { get; set; }
+    [Parameter] public string Color { get; set; } = Palette.Series[0];
+    [Parameter] public string AriaLabel { get; set; } = "Trend";
+
+    static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+}

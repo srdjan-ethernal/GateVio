@@ -1,103 +1,547 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>GateVio - AI vehicle access and traffic intelligence</title>
-    <meta name="description" content="GateVio provides AI vehicle recognition and access intelligence for borders, events, highways and urban zones.">
-    <link rel="canonical" href="https://gatevio.com/">
-    <link rel="alternate" hreflang="en" href="https://gatevio.com/en/">
-    <link rel="alternate" hreflang="sr" href="https://gatevio.com/sr/">
-    <link rel="alternate" hreflang="de" href="https://gatevio.com/de/">
-    <link rel="alternate" hreflang="fr" href="https://gatevio.com/fr/">
-    <link rel="alternate" hreflang="es" href="https://gatevio.com/es/">
-    <link rel="alternate" hreflang="ar" href="https://gatevio.com/ar/">
-    <link rel="alternate" hreflang="ru" href="https://gatevio.com/ru/">
-    <link rel="alternate" hreflang="zh-Hans" href="https://gatevio.com/zh/">
-    <link rel="alternate" hreflang="x-default" href="https://gatevio.com/en/">
-    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
-    <script>
-      (function () {
-        var supported = ["en", "sr", "de", "fr", "es", "ar", "ru", "zh"];
-        var storageKey = "gatevio-language";
-        var languageMap = {
-          en: "en", sr: "sr", bs: "sr", hr: "sr", cnr: "sr", sh: "sr",
-          de: "de", fr: "fr", es: "es", ar: "ar", ru: "ru", zh: "zh"
-        };
-        var timeZoneRules = [
-          [/^Europe\/(Belgrade|Sarajevo|Podgorica|Skopje|Zagreb)$/i, "sr"],
-          [/^Europe\/(Berlin|Vienna|Zurich|Vaduz|Luxembourg)$/i, "de"],
-          [/^Europe\/(Paris|Brussels|Monaco)$/i, "fr"],
-          [/^Europe\/(Madrid|Andorra|Gibraltar)$/i, "es"],
-          [/^Europe\/(Moscow|Kaliningrad|Samara|Volgograd)$/i, "ru"],
-          [/^(Asia\/(Shanghai|Hong_Kong|Macau|Taipei|Chongqing|Urumqi)|PRC|ROC)$/i, "zh"],
-          [/^Asia\/(Riyadh|Dubai|Qatar|Bahrain|Kuwait|Muscat|Amman|Beirut|Damascus|Baghdad)$/i, "ar"],
-          [/^(Europe\/London|America\/(New_York|Chicago|Denver|Los_Angeles|Toronto|Vancouver)|Australia\/)/i, "en"]
-        ];
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gatevio — traffic measurement that never issues a fine</title>
+<meta name="description" content="Gatevio measures road users at the edge: classified counts, surrogate safety analytics, verified out-of-home impressions and parking analytics. No licence plates stored. No enforcement, ever." />
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+<link rel="canonical" href="https://gatevio.com/" />
+<meta property="og:title" content="Gatevio — traffic measurement that never issues a fine" />
+<meta property="og:description" content="Classified counts, conflict analytics and verified impressions, measured on device. No plates. No fines." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://gatevio.com/" />
+<link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
 
-        function normalize(value) {
-          var code = String(value || "").trim().toLowerCase().replace("_", "-");
-          if (!code) return "";
-          if (code.indexOf("zh") === 0) return "zh";
-          if (languageMap[code]) return languageMap[code];
-          var base = code.split("-")[0];
-          return languageMap[base] || (supported.indexOf(base) > -1 ? base : "");
-        }
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="#top"><img src="assets/gatevio-mark.svg" alt="" /><b>Gatevio</b></a>
+    <nav class="nav-links">
+      <a href="#measures">What it measures</a>
+      <a href="#proof">Proof</a>
+      <a href="#position">Where it wins</a>
+      <a href="#rules">Our two rules</a>
+      <a href="#api">API</a>
+    </nav>
+    <button class="btn btn-primary" data-wall>Sign in</button>
+  </div>
+</header>
 
-        function fromBrowser() {
-          var list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || navigator.userLanguage];
-          for (var i = 0; i < list.length; i += 1) {
-            var match = normalize(list[i]);
-            if (match) return match;
-          }
-          return "";
-        }
+<!-- ================= HERO ================= -->
+<section class="hero" id="top">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow" style="color:var(--teal)">Traffic measurement platform</div>
+      <h1>Count every road user. Charge none of them.</h1>
+      <p class="lede">
+        Gatevio measures traffic where it actually happens — on the pole, on the device,
+        in the rain and after dark. Classified counts, conflict analytics, verified
+        impressions and parking behaviour. We sell the data and the reports.
+        We never sell a penalty.
+      </p>
+      <div class="hero-cta">
+        <button class="btn btn-primary btn-lg" data-wall>Sign in to the dashboard</button>
+        <a class="btn btn-ghost btn-lg" href="#measures">See what it measures</a>
+      </div>
+      <div class="hero-note">
+        <span style="color:var(--teal)">&#9679;</span>
+        No licence plates stored &nbsp;·&nbsp; no violations &nbsp;·&nbsp; no fines
+      </div>
+    </div>
 
-        function fromTimeZone() {
-          var zone = "";
-          try {
-            zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-          } catch (error) {}
-          for (var i = 0; i < timeZoneRules.length; i += 1) {
-            if (timeZoneRules[i][0].test(zone)) return timeZoneRules[i][1];
-          }
-          return "";
-        }
+    <!-- real product surface, real measured numbers -->
+    <div class="frame" role="img" aria-label="Gatevio dashboard showing 3,788,742 road users measured over 30 days across 10 sites">
+      <div class="frame-bar">
+        <div class="frame-dots"><i></i><i></i><i></i></div>
+        <span class="frame-title">gatevio.com/dashboard — Network overview</span>
+      </div>
+      <div class="frame-body">
+        <div class="ktiles">
+          <div class="ktile">
+            <div class="k-l">Road users · 30 d</div>
+            <div class="k-v">3,788,742</div>
+            <div class="k-f">across 10 sites</div>
+          </div>
+          <div class="ktile">
+            <div class="k-l">Sensor fleet</div>
+            <div class="k-v">12<span style="font-size:13px;color:#8b97a4;font-weight:500">/13</span></div>
+            <div class="k-f">97.8% uptime · 30 d</div>
+          </div>
+          <div class="ktile">
+            <div class="k-l">Conflicts · 30 d</div>
+            <div class="k-v">19</div>
+            <div class="k-f">6 high severity</div>
+          </div>
+        </div>
 
-        function savedLanguage() {
-          try {
-            return normalize(window.localStorage.getItem(storageKey));
-          } catch (error) {
-            return "";
-          }
-        }
+        <div class="panel">
+          <div class="panel-head">
+            <h4>Daily volume, all sites</h4><span>Last 30 days</span>
+          </div>
+          <svg class="chart" viewBox="0 0 560 150" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <defs>
+              <linearGradient id="ga" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#257de0" stop-opacity=".19" />
+                <stop offset="100%" stop-color="#257de0" stop-opacity=".01" />
+              </linearGradient>
+            </defs>
+            <g stroke="#ededed" stroke-width="1">
+              <line x1="38" y1="132" x2="550" y2="132" /><line x1="38" y1="91.3" x2="550" y2="91.3" />
+              <line x1="38" y1="50.7" x2="550" y2="50.7" /><line x1="38" y1="10" x2="550" y2="10" />
+            </g>
+            <text class="ct" x="32" y="135" text-anchor="end">0</text>
+            <text class="ct" x="32" y="94" text-anchor="end">50k</text>
+            <text class="ct" x="32" y="54" text-anchor="end">100k</text>
+            <text class="ct" x="32" y="13" text-anchor="end">150k</text>
+            <path fill="url(#ga)" d="M38,24.1 L55.7,39.1 L73.3,28.7 L91,24 L108.6,22.8 L126.3,24.1 L143.9,34.2 L161.6,23.7 L179.2,29.3 L196.9,40.3 L214.6,25.2 L232.2,25.1 L249.9,25.2 L267.5,25.5 L285.2,35.7 L302.8,31.3 L320.5,30.6 L338.1,25.4 L355.8,25.6 L373.4,36.2 L391.1,25.3 L408.8,25.6 L426.4,30.8 L444.1,30.5 L461.7,36.6 L479.4,26.2 L497,26 L514.7,25.5 L532.3,26.8 L550,40.4 L550,132 L38,132 Z" />
+            <path fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
+                  d="M38,24.1 L55.7,39.1 L73.3,28.7 L91,24 L108.6,22.8 L126.3,24.1 L143.9,34.2 L161.6,23.7 L179.2,29.3 L196.9,40.3 L214.6,25.2 L232.2,25.1 L249.9,25.2 L267.5,25.5 L285.2,35.7 L302.8,31.3 L320.5,30.6 L338.1,25.4 L355.8,25.6 L373.4,36.2 L391.1,25.3 L408.8,25.6 L426.4,30.8 L444.1,30.5 L461.7,36.6 L479.4,26.2 L497,26 L514.7,25.5 L532.3,26.8 L550,40.4" />
+            <circle cx="550" cy="40.4" r="3.5" fill="#257de0" stroke="#fff" stroke-width="1.6" />
+            <text class="ct" x="38" y="146">Nov 13</text>
+            <text class="ct" x="294" y="146" text-anchor="middle">Nov 27</text>
+            <text class="ct" x="550" y="146" text-anchor="end">Dec 12</text>
+          </svg>
+          <p style="font-size:10.5px;color:#8b97a4;margin-top:4px">
+            Weekend dips are real, not smoothed. Today is excluded until the local day closes.
+          </p>
+        </div>
 
-        var params = new URLSearchParams(window.location.search);
-        var requested = normalize(params.get("lang"));
-        var target = requested || savedLanguage() || fromBrowser() || fromTimeZone() || "en";
+        <div class="panel" style="margin-top:10px">
+          <div class="panel-head"><h4>Modal split</h4><span>Classified at the edge</span></div>
+          <div class="mix">
+            <div class="mix-row"><span class="m-n">Cars</span><div class="mix-track"><div class="mix-fill" style="width:100%;background:var(--c-car)"></div></div><span class="m-v">3.0M<s>79.0%</s></span></div>
+            <div class="mix-row"><span class="m-n">Trucks</span><div class="mix-track"><div class="mix-fill" style="width:9.9%;background:var(--c-truck)"></div></div><span class="m-v">293.9k<s>7.8%</s></span></div>
+            <div class="mix-row"><span class="m-n">Pedestrians</span><div class="mix-track"><div class="mix-fill" style="width:7.0%;background:var(--c-ped)"></div></div><span class="m-v">209.1k<s>5.5%</s></span></div>
+            <div class="mix-row"><span class="m-n">Bicycles</span><div class="mix-track"><div class="mix-fill" style="width:4.1%;background:var(--c-bike)"></div></div><span class="m-v">121.6k<s>3.2%</s></span></div>
+            <div class="mix-row"><span class="m-n">Motorcycles</span><div class="mix-track"><div class="mix-fill" style="width:2.7%;background:var(--c-moto)"></div></div><span class="m-v">79.5k<s>2.1%</s></span></div>
+            <div class="mix-row"><span class="m-n">Buses</span><div class="mix-track"><div class="mix-fill" style="width:2.4%;background:var(--c-bus)"></div></div><span class="m-v">73.5k<s>1.9%</s></span></div>
+            <div class="mix-row"><span class="m-n">Scooters</span><div class="mix-track"><div class="mix-fill" style="width:0.6%;background:var(--c-scooter)"></div></div><span class="m-v">18.3k<s>0.5%</s></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 
-        try {
-          window.localStorage.setItem(storageKey, target);
-        } catch (error) {}
+<!-- ================= FIGURES ================= -->
+<section class="figures tight">
+  <div class="wrap fig-grid">
+    <div class="fig">
+      <div class="f-v">99.9%</div>
+      <div class="f-l">Read rate in the field</div>
+      <div class="f-s">Glare, rain, darkness included</div>
+    </div>
+    <div class="fig">
+      <div class="f-v">72 h</div>
+      <div class="f-l">Offline buffer per unit</div>
+      <div class="f-s">A dropped link costs latency, never data</div>
+    </div>
+    <div class="fig">
+      <div class="f-v">7</div>
+      <div class="f-l">Road user classes</div>
+      <div class="f-s">Down to bicycles and scooters</div>
+    </div>
+    <div class="fig">
+      <div class="f-v">0</div>
+      <div class="f-l">Plates stored. Fines issued.</div>
+      <div class="f-s">By design, not by setting</div>
+    </div>
+  </div>
+</section>
 
-        window.location.replace("./" + target + "/" + (window.location.hash || ""));
-      }());
-    </script>
-  </head>
-  <body>
-    <main>
-      <h1>GateVio</h1>
-      <p>Select language:</p>
-      <ul>
-        <li><a href="./en/">English</a></li>
-        <li><a href="./sr/">Srpski</a></li>
-        <li><a href="./de/">Deutsch</a></li>
-        <li><a href="./fr/">Français</a></li>
-        <li><a href="./es/">Español</a></li>
-        <li><a href="./ar/">العربية</a></li>
-        <li><a href="./ru/">Русский</a></li>
-        <li><a href="./zh/">中文</a></li>
-      </ul>
-    </main>
-  </body>
+<!-- ================= WHAT IT MEASURES ================= -->
+<section id="measures">
+  <div class="wrap">
+    <div class="eyebrow">What it measures</div>
+    <h2>Six things worth paying for</h2>
+    <p class="lede" style="margin-top:14px">
+      Each line answers a question a buyer already has a budget line for — and each one
+      is produced by the same sensor on the same pole.
+    </p>
+
+    <div class="cards c3">
+      <div class="card">
+        <span class="tag">Public sector</span>
+        <h3>Continuous counts</h3>
+        <p>
+          Classified volumes in 15-minute intervals, by approach and movement, every day
+          of the year. Turning movement counts without hiring a crew with clipboards.
+        </p>
+        <div class="who">Cities · counties · MPOs</div>
+      </div>
+      <div class="card">
+        <span class="tag">Public sector</span>
+        <h3>Safety analytics</h3>
+        <p>
+          Near misses, measured. Post-encroachment time, time-to-collision, severity and
+          conditions — ranked by conflict rate per 100,000 road users, so a quiet crossing
+          can out-rank an arterial.
+        </p>
+        <div class="who">Find the dangerous place before a crash does</div>
+      </div>
+      <div class="card">
+        <span class="tag">Public sector</span>
+        <h3>Active modes</h3>
+        <p>
+          Pedestrians, cyclists and scooters counted individually. This is the series phone
+          panels structurally cannot produce, and the one active-transport funding asks for.
+        </p>
+        <div class="who">Grant evidence, not modelled estimates</div>
+      </div>
+      <div class="card">
+        <span class="tag">Public sector</span>
+        <h3>Before / after studies</h3>
+        <p>
+          Matched windows either side of an intervention, same sensor, same place. The
+          result survives the person in the meeting who does not want it to be true.
+        </p>
+        <div class="who">Reporting conditions, satisfied</div>
+      </div>
+      <div class="card">
+        <span class="tag">Commercial</span>
+        <h3>Audience measurement</h3>
+        <p>
+          Verified impressions for out-of-home screens. Every passage physically counted
+          at the screen and classified, then expanded by published occupancy factors —
+          not inferred from a device panel.
+        </p>
+        <div class="who">Media owners · 1.98 impressions per passage, measured</div>
+      </div>
+      <div class="card">
+        <span class="tag">Commercial</span>
+        <h3>Parking analytics</h3>
+        <p>
+          Occupancy, dwell and turnover, tenant versus visitor. Enough to price a lot or
+          challenge a parking ratio — and it works without ever knowing which car it was.
+        </p>
+        <div class="who">Property owners · operators</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PROOF ================= -->
+<section id="proof" style="background:var(--plane);border-block:1px solid var(--border)">
+  <div class="wrap">
+    <div class="eyebrow">Proof</div>
+    <h2>What a before / after study actually looks like</h2>
+    <p class="lede" style="margin-top:14px">
+      A protected bike lane and a leading pedestrian interval went in at Main&nbsp;St &amp; 3rd&nbsp;Ave.
+      Equal-length windows either side, measured by the same unit on the same pole.
+    </p>
+
+    <div class="tbl-wrap" style="margin-top:28px">
+      <table class="t">
+        <thead>
+          <tr>
+            <th>Metric</th><th class="num">Before</th><th class="num">After</th>
+            <th class="num">Change</th><th>What it means</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Cyclists</strong></td>
+            <td class="num">815 / day</td><td class="num">1,427 / day</td>
+            <td class="num"><span class="delta up">+75.1%</span></td>
+            <td>More people cycling after the change</td>
+          </tr>
+          <tr>
+            <td><strong>Pedestrians</strong></td>
+            <td class="num">1,215 / day</td><td class="num">1,482 / day</td>
+            <td class="num"><span class="delta up">+22.0%</span></td>
+            <td>More people walking after the change</td>
+          </tr>
+          <tr>
+            <td><strong>Average speed</strong></td>
+            <td class="num">36.8 km/h</td><td class="num">33.4 km/h</td>
+            <td class="num"><span class="delta down">−9.2%</span></td>
+            <td>Traffic calmed</td>
+          </tr>
+          <tr>
+            <td><strong>Conflicts</strong></td>
+            <td class="num">0.3 / day</td><td class="num">0.1 / day</td>
+            <td class="num"><span class="delta down">−66.7%</span></td>
+            <td>Fewer close calls per day</td>
+          </tr>
+          <tr>
+            <td><strong>Motor vehicles</strong></td>
+            <td class="num">13,606 / day</td><td class="num">12,058 / day</td>
+            <td class="num"><span class="delta down">−11.4%</span></td>
+            <td>Some motor traffic rerouted</td>
+          </tr>
+          <tr>
+            <td><strong>All road users</strong></td>
+            <td class="num">17,531 / day</td><td class="num">16,857 / day</td>
+            <td class="num"><span class="delta bad">−3.8%</span></td>
+            <td>Overall throughput</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:13px;color:var(--ink-3);margin-top:14px">
+      Figures from a live Gatevio deployment profile. Nobody was identified, and nobody was fined.
+    </p>
+  </div>
+</section>
+
+<!-- ================= POSITIONING ================= -->
+<section id="position">
+  <div class="wrap">
+    <div class="eyebrow">Where it wins</div>
+    <h2>We are honest about what we are not</h2>
+    <p class="lede" style="margin-top:14px">
+      If the value of the data comes from <strong>breadth of coverage</strong> — every road in a
+      state, origin-destination across a region — mobile phone and connected-car panels own that,
+      and no amount of good hardware takes it from them. If the value comes from
+      <strong>accuracy, modality or real time at one specific place</strong>, panels physically
+      cannot produce it. That is the whole of our market, and we would rather tell you up front.
+    </p>
+
+    <div class="tbl-wrap" style="margin-top:28px">
+      <table class="t">
+        <thead>
+          <tr><th>The question</th><th>Phone &amp; probe panels</th><th>Gatevio</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Roughly how busy is this corridor?</td>
+            <td><span class="pill yes">● Strong</span></td>
+            <td><span class="pill na">· Not our market</span></td>
+          </tr>
+          <tr>
+            <td>Where did these trips start and end, region-wide?</td>
+            <td><span class="pill yes">● Strong</span></td>
+            <td><span class="pill na">· Not possible</span></td>
+          </tr>
+          <tr>
+            <td>Exactly how many people cycled past here today?</td>
+            <td><span class="pill no">⬤ Cannot</span></td>
+            <td><span class="pill yes">● Measured</span></td>
+          </tr>
+          <tr>
+            <td>How many trucks versus cars, classified?</td>
+            <td><span class="pill no">⬤ Cannot</span></td>
+            <td><span class="pill yes">● Measured</span></td>
+          </tr>
+          <tr>
+            <td>How close was that near miss, and when?</td>
+            <td><span class="pill no">⬤ Cannot</span></td>
+            <td><span class="pill yes">● Measured</span></td>
+          </tr>
+          <tr>
+            <td>What is the count on a road under 1,000 vehicles a day?</td>
+            <td><span class="pill weak">⚠ Large error</span></td>
+            <td><span class="pill yes">● Measured</span></td>
+          </tr>
+          <tr>
+            <td>Did the new bike lane actually change behaviour?</td>
+            <td><span class="pill weak">⚠ Partial</span></td>
+            <td><span class="pill yes">● Measured</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= THE TWO RULES ================= -->
+<section class="band" id="rules">
+  <div class="wrap">
+    <div class="eyebrow" style="color:var(--teal)">Our two rules</div>
+    <h2>Two things this product will never do</h2>
+    <p class="lede" style="margin-top:14px">
+      Both are commercial decisions as much as ethical ones. They remove the objection that
+      kills public-sector deployments, and they shorten the privacy review that every
+      procurement runs.
+    </p>
+
+    <div class="rule-list">
+      <div class="rule">
+        <div class="n">1</div>
+        <div>
+          <b>No enforcement. Ever.</b>
+          <span>
+            There is no violation, citation, fine, penalty or payment concept anywhere in this
+            system — not in the data model, not in the API, not in the reports. Gatevio measures.
+            It never charges the public. That is a property of the schema, not a configuration
+            setting someone can flip later.
+          </span>
+        </div>
+      </div>
+      <div class="rule">
+        <div class="n">2</div>
+        <div>
+          <b>No licence plates. None.</b>
+          <span>
+            Counting and classifying needs no identity, so none is kept. Where continuity is
+            genuinely required — knowing that a parked vehicle has left — the edge unit emits a
+            salted, rotating token that cannot be reversed to a plate. No plate text ever reaches
+            the platform, so none of it can ever leak from it.
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="cards c3" style="margin-top:40px">
+      <div class="card">
+        <span class="tag">The edge</span>
+        <h3>Reads when nothing else does</h3>
+        <p>
+          Hundreds of frames per subject, fused into one decision. That is why it still reads in
+          glare, in rain and after dark, where single-frame systems quietly drop out and under-count.
+        </p>
+      </div>
+      <div class="card">
+        <span class="tag">The edge</span>
+        <h3>Works with the network down</h3>
+        <p>
+          Inference runs on the device, sub-second, on NVIDIA Jetson class hardware. Counts and
+          classifications buffer locally for 72 hours and drain automatically when the link returns.
+        </p>
+      </div>
+      <div class="card">
+        <span class="tag">The cloud</span>
+        <h3>Every number traces back</h3>
+        <p>
+          Each aggregate traces to the interval, the unit and the firmware that produced it.
+          When a figure is challenged in a council meeting, that chain is the answer.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= API ================= -->
+<section id="api">
+  <div class="wrap">
+    <div class="eyebrow">Delivery</div>
+    <h2>The product is the data, so the API is the product</h2>
+    <p class="lede" style="margin-top:14px">
+      Pull it over REST, receive a nightly extract in the column layout your modelling tools
+      already expect, or take the signed report that goes straight into the grant file.
+    </p>
+
+    <div class="cards c2" style="margin-top:32px;align-items:start">
+      <div>
+        <pre class="code"><span class="c"># Classified counts for one site, one window</span>
+curl -H <span class="s">"X-Api-Key: gv_live_..."</span> \
+  <span class="s">"https://api.gatevio.com/v1/sites/1/counts\
+?from=2026-12-09&amp;to=2026-12-12"</span>
+
+{
+  <span class="s">"siteId"</span>: 1,
+  <span class="s">"granularity"</span>: <span class="s">"day"</span>,
+  <span class="s">"days"</span>: [
+    { <span class="s">"day"</span>: <span class="s">"2026-12-09"</span>, <span class="s">"total"</span>: 17725 },
+    { <span class="s">"day"</span>: <span class="s">"2026-12-10"</span>, <span class="s">"total"</span>: 17757 },
+    { <span class="s">"day"</span>: <span class="s">"2026-12-11"</span>, <span class="s">"total"</span>: 17337 },
+    { <span class="s">"day"</span>: <span class="s">"2026-12-12"</span>, <span class="s">"total"</span>: 14260 }
+  ]
+}</pre>
+        <p style="font-size:13px;color:var(--ink-3);margin-top:12px">
+          Dates mean local calendar days at the site, so a window never returns a partial day
+          at either end. Keys are scoped per customer; a request for someone else's site
+          returns <code class="inl">404</code>, not <code class="inl">403</code> — we do not even
+          confirm that it exists.
+        </p>
+      </div>
+
+      <div class="tbl-wrap">
+        <table class="t">
+          <thead><tr><th>Endpoint</th><th>Returns</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">/v1/sites</code></td><td>Sites this key may read</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/counts</code></td><td>Volume series, by class</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/classes</code></td><td>Modal split</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/turning-movements</code></td><td>Counts by approach</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/safety</code></td><td>Surrogate conflicts</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/occupancy</code></td><td>Parking occupancy</td></tr>
+            <tr><td><code class="inl">/v1/sites/{id}/audience</code></td><td>Verified impressions</td></tr>
+            <tr><td><code class="inl">/v1/health</code></td><td>Sensor fleet status</td></tr>
+          </tbody>
+        </table>
+        <div style="padding:14px 16px;background:#effaf2;border-top:1px solid #cdeed7;font-size:13px;color:#1f5c2e">
+          <strong>What it will never return:</strong> no plate, no face, no image of a person or
+          vehicle, no device identifier, no trajectory tied to an individual.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CTA ================= -->
+<section class="tight">
+  <div class="wrap">
+    <div class="cta">
+      <h2>Tell us the question. We will tell you if we can measure it.</h2>
+      <p>
+        If the answer needs breadth, we will say so and point you elsewhere. If it needs
+        accuracy at a place that matters, this is built for it.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="mailto:hello@gatevio.com">Talk to us</a>
+        <button class="btn btn-ghost btn-lg" data-wall>Sign in</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="logo" href="#top" style="margin-bottom:10px"><img src="assets/gatevio-mark.svg" alt="" /><b>Gatevio</b></a>
+        <p style="max-width:34ch;font-size:13.5px">
+          Traffic measurement built on MachineCanSee edge vision.
+          No plates. No fines. Counts only.
+        </p>
+      </div>
+      <div class="foot-links">
+        <a href="#measures">What it measures</a>
+        <a href="#proof">Proof</a>
+        <a href="#position">Where it wins</a>
+        <a href="#rules">Our two rules</a>
+        <a href="#api">API</a>
+        <a href="mailto:hello@gatevio.com">Contact</a>
+      </div>
+    </div>
+    <div class="foot-base">© 2026 Gatevio. Measurement, never enforcement.</div>
+  </div>
+</footer>
+
+<!-- ================= SIGN-IN WALL ================= -->
+<div class="wall-bg" id="wall" role="dialog" aria-modal="true" aria-labelledby="wall-h">
+  <div class="wall">
+    <h3 id="wall-h">The dashboard is not live yet</h3>
+    <p>
+      Gatevio runs as a hosted application, not as a static page — so it does not run from
+      this site. The production deployment is still being set up.
+    </p>
+    <div class="status"><i></i> Deployment in progress — hosted dashboard coming soon</div>
+    <p style="font-size:13.5px">
+      Want a walkthrough of the real dashboard, or API access against a live site?
+      Ask us and we will arrange it.
+    </p>
+    <div class="wall-actions">
+      <a class="btn btn-dark" href="mailto:hello@gatevio.com">Request access</a>
+      <button class="btn btn-outline" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var wall = document.getElementById('wall');
+  function open() { wall.dataset.open = 'true'; }
+  function close() { wall.dataset.open = 'false'; }
+  document.querySelectorAll('[data-wall]').forEach(function (b) { b.addEventListener('click', open); });
+  document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
+  wall.addEventListener('click', function (e) { if (e.target === wall) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+})();
+</script>
+
+</body>
 </html>

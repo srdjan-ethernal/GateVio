@@ -1,0 +1,113 @@
+@* Single-series line over time. One series, so no legend — the latest value is
+   direct-labelled at the line end. Hover bands carry a native tooltip.
+
+   The SVG is assembled in C# and emitted as markup because Razor reserves the
+   <text> tag, which collides with SVG's own <text> element. *@
+
+@if (Points is null || Points.Count == 0)
+{
+    <div class="viz-empty">No data for this window.</div>
+}
+else
+{
+    @((MarkupString)Render())
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(string Label, double Value)>? Points { get; set; }
+    [Parameter] public int Height { get; set; } = 240;
+    [Parameter] public string Color { get; set; } = Palette.Series[0];
+    [Parameter] public string Unit { get; set; } = "";
+    [Parameter] public string AriaLabel { get; set; } = "Line chart";
+
+    static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+    readonly string _gradId = "g" + Guid.NewGuid().ToString("N")[..8];
+
+    static string F(double v) => v.ToString("0.##", Inv);
+    static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+
+    string Render()
+    {
+        var pts = Points!;
+        const double L = 56, R = 68, T = 14;
+        double B = Height - 30;
+        double w = 840 - L - R;
+        double h = B - T;
+
+        double max = pts.Max(p => p.Value);
+        double min = Math.Min(0, pts.Min(p => p.Value));
+        if (Math.Abs(max - min) < 0.0001) max = min + 1;
+        double niceMax = NiceCeil(max);
+
+        double X(int i) => pts.Count == 1 ? L + w / 2 : L + w * i / (pts.Count - 1);
+        double Y(double v) => B - h * (v - min) / (niceMax - min);
+
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"<svg class=\"viz\" viewBox=\"0 0 840 {Height}\" role=\"img\" aria-label=\"{E(AriaLabel)}\" preserveAspectRatio=\"xMidYMid meet\">");
+
+        // recessive grid + value ticks
+        for (int i = 0; i <= 4; i++)
+        {
+            double v = min + (niceMax - min) * i / 4.0;
+            double y = Y(v);
+            sb.Append($"<line x1=\"{F(L)}\" y1=\"{F(y)}\" x2=\"{F(L + w)}\" y2=\"{F(y)}\" stroke=\"#e7e7e7\" stroke-width=\"1\"/>");
+            sb.Append($"<text x=\"{F(L - 10)}\" y=\"{F(y + 4)}\" text-anchor=\"end\" class=\"viz-tick\">{E(FormatShort(v))}</text>");
+        }
+
+        var path = string.Join(" ", pts.Select((p, i) => $"{(i == 0 ? "M" : "L")}{F(X(i))},{F(Y(p.Value))}"));
+        var area = $"{path} L{F(X(pts.Count - 1))},{F(B)} L{F(X(0))},{F(B)} Z";
+
+        sb.Append($"<defs><linearGradient id=\"{_gradId}\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">");
+        sb.Append($"<stop offset=\"0%\" stop-color=\"{Color}\" stop-opacity=\"0.18\"/>");
+        sb.Append($"<stop offset=\"100%\" stop-color=\"{Color}\" stop-opacity=\"0.01\"/>");
+        sb.Append("</linearGradient></defs>");
+
+        sb.Append($"<path d=\"{area}\" fill=\"url(#{_gradId})\"/>");
+        sb.Append($"<path d=\"{path}\" fill=\"none\" stroke=\"{Color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>");
+        sb.Append($"<line x1=\"{F(L)}\" y1=\"{F(B)}\" x2=\"{F(L + w)}\" y2=\"{F(B)}\" stroke=\"#c2c2c2\" stroke-width=\"1\"/>");
+
+        // x labels: first / middle / last only — never a label on every point
+        foreach (var i in XLabelIndexes(pts.Count))
+            sb.Append($"<text x=\"{F(X(i))}\" y=\"{F(B + 18)}\" text-anchor=\"middle\" class=\"viz-tick\">{E(pts[i].Label)}</text>");
+
+        // end marker with a 2px surface ring + direct label
+        int last = pts.Count - 1;
+        sb.Append($"<circle cx=\"{F(X(last))}\" cy=\"{F(Y(pts[last].Value))}\" r=\"4.5\" fill=\"{Color}\" stroke=\"#ffffff\" stroke-width=\"2\"/>");
+        sb.Append($"<text x=\"{F(X(last) + 10)}\" y=\"{F(Y(pts[last].Value) + 4)}\" class=\"viz-endlabel\" fill=\"#191919\">{E(FormatShort(pts[last].Value))}</text>");
+
+        // hover layer — hit targets wider than the mark
+        double band = pts.Count > 1 ? w / (pts.Count - 1) : w;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            sb.Append($"<rect x=\"{F(X(i) - band / 2)}\" y=\"{F(T)}\" width=\"{F(Math.Max(band, 6))}\" height=\"{F(h)}\" fill=\"transparent\" class=\"viz-hit\">");
+            sb.Append($"<title>{E(pts[i].Label)} — {E(FormatFull(pts[i].Value))} {E(Unit)}</title></rect>");
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+
+    static IEnumerable<int> XLabelIndexes(int count)
+    {
+        if (count <= 1) { yield return 0; yield break; }
+        yield return 0;
+        if (count > 3) yield return count / 2;
+        yield return count - 1;
+    }
+
+    static double NiceCeil(double v)
+    {
+        if (v <= 0) return 1;
+        var mag = Math.Pow(10, Math.Floor(Math.Log10(v)));
+        var n = v / mag;
+        var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+        return step * mag;
+    }
+
+    internal static string FormatShort(double v) =>
+        Math.Abs(v) >= 1_000_000 ? (v / 1_000_000).ToString("0.#", Inv) + "M"
+        : Math.Abs(v) >= 1_000 ? (v / 1_000).ToString("0.#", Inv) + "k"
+        : v.ToString("0.#", Inv);
+
+    internal static string FormatFull(double v) => v.ToString("#,##0.##", Inv);
+}

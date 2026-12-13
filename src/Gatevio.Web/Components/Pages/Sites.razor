@@ -1,0 +1,112 @@
+@page "/sites"
+@inject AnalyticsService Analytics
+@inject IDbContextFactory<GatevioDb> DbFactory
+
+<PageTitle>Gatevio · Sites</PageTitle>
+<PageHeader Title="Measurement sites" Subtitle="Every instrumented location across all customers" />
+
+<div class="content">
+    <div class="filters">
+        <div class="seg">
+            <button class="@(_kindFilter is null ? "on" : "")" @onclick="() => SetKind(null)">All types</button>
+            @foreach (var k in Enum.GetValues<SiteKind>())
+            {
+                <button class="@(_kindFilter == k ? "on" : "")" @onclick="() => SetKind(k)">@Palette.Label(k)</button>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Site</th><th>Type</th><th>Customer</th><th>City</th>
+                    <th class="num">Sensors</th>
+                    <th style="width:120px">14-day trend</th>
+                    <th class="num">30-day volume</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var s in Filtered)
+                {
+                    <tr>
+                        <td>
+                            <a href="/sites/@s.Site.Id"><strong>@s.Site.Name</strong></a>
+                            @if (s.Site.InterventionDate is not null)
+                            {
+                                <span class="badge mute" style="margin-left:6px" title="@s.Site.InterventionNote">before/after</span>
+                            }
+                        </td>
+                        <td><span class="chip">@Palette.Label(s.Site.Kind)</span></td>
+                        <td class="muted">@s.Site.Customer?.Name</td>
+                        <td class="muted">@s.Site.City</td>
+                        <td class="num">@s.Site.Sensors.Count</td>
+                        <td>
+                            @if (s.Spark is not null)
+                            {
+                                <Sparkline Values="s.Spark" AriaLabel="@($"14 day trend for {s.Site.Name}")" />
+                            }
+                        </td>
+                        <td class="num">@s.Volume.ToString("N0")</td>
+                        <td>
+                            @{
+                                var offline = s.Site.Sensors.Any(x => x.Status == SensorStatus.Offline);
+                                var degraded = s.Site.Sensors.Any(x => x.Status == SensorStatus.Degraded);
+                            }
+                            @if (offline)
+                            {
+                                <span class="badge crit">⬤ Offline</span>
+                            }
+                            else if (degraded)
+                            {
+                                <span class="badge warn">⚠ Degraded</span>
+                            }
+                            else
+                            {
+                                <span class="badge good">● Online</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (!Filtered.Any())
+        {
+            <div class="viz-empty">No sites of this type.</div>
+        }
+    </div>
+</div>
+
+@code {
+    record Row(Site Site, long Volume, List<double>? Spark);
+
+    List<Row> _rows = new();
+    SiteKind? _kindFilter;
+
+    IEnumerable<Row> Filtered => _kindFilter is null ? _rows : _rows.Where(r => r.Site.Kind == _kindFilter);
+
+    void SetKind(SiteKind? k) => _kindFilter = k;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
+        var from30 = dayEnd.AddDays(-30);
+        var from14 = dayEnd.AddDays(-14);
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var sites = await db.Sites.Include(s => s.Customer).Include(s => s.Sensors)
+            .OrderBy(s => s.Customer!.Name).ThenBy(s => s.Name).ToListAsync();
+
+        var volumes = (await Analytics.GetSiteVolumesAsync(from30, dayEnd))
+            .ToDictionary(v => v.SiteId, v => v.Total);
+
+        foreach (var s in sites)
+        {
+            var d = await Analytics.GetDailyVolumeAsync(s.Id, from14, dayEnd);
+            _rows.Add(new Row(s,
+                volumes.TryGetValue(s.Id, out var v) ? v : 0,
+                d.Count > 1 ? d.Select(x => (double)x.Total).ToList() : null));
+        }
+    }
+}
