@@ -59,6 +59,41 @@ No physical hardware is required: a background service keeps the feed advancing,
 one deliberately offline unit that drains its buffer and comes back — the demonstration of
 why an edge device that counts locally matters.
 
+## Sign-in
+
+Two roles: **Operator** (Gatevio staff, sees every customer) and **CustomerUser** (confined
+to one customer). A customer's id is read from the signed-in principal only — never from a
+route, query string or form field — so another customer's data is not reachable by editing
+a URL.
+
+Demo accounts are created from a configured password and nothing else:
+
+```bash
+# anywhere other than local development
+export Gatevio__DemoPassword='choose-something'
+```
+
+**With no password configured, no accounts are created at all.** That is deliberate: it
+means an environment nobody has configured cannot be entered with a default password. Local
+development reads the value from `appsettings.Development.json`.
+
+Accounts: `operator@gatevio.com`, plus the contact email already on each customer record.
+
+## Database
+
+SQLite, schema managed by EF Core migrations. The app applies pending migrations on start,
+so a fresh deployment needs no manual step.
+
+```bash
+# after changing an entity
+dotnet ef migrations add <Name> --project src/Gatevio.Web/Gatevio.Web.csproj \
+  --output-dir Data/Migrations
+```
+
+A database created before migrations existed has the tables but no `__EFMigrationsHistory`;
+the app refuses to start and says so. Delete `src/Gatevio.Web/gatevio.db` and its `-wal`/
+`-shm` files — it holds generated demo data only and reseeds in about ten seconds.
+
 ## API
 
 Key-scoped per customer via an `X-Api-Key` header. A request for a site the key does not own

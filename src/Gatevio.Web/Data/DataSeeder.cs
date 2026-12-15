@@ -18,7 +18,7 @@ public static class DataSeeder
 
     public static async Task SeedAsync(GatevioDb db, ILogger logger)
     {
-        await db.Database.EnsureCreatedAsync();
+        await MigrateAsync(db, logger);
         if (await db.Customers.AnyAsync())
         {
             logger.LogInformation("Gatevio: database already seeded.");
@@ -34,6 +34,50 @@ public static class DataSeeder
         sw.Stop();
         logger.LogInformation("Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows in {Sec:N1}s.",
             sites.Count, rows, sw.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>
+    /// Brings the database schema up to date by applying migrations.
+    ///
+    /// A database left over from before migrations existed (created by
+    /// EnsureCreated) has the tables but no migration history, so EF would try
+    /// to create them again and fail on the first CREATE TABLE. That is worth
+    /// naming explicitly: the error EF raises on its own points at a table, not
+    /// at the cause, and the fix is not obvious from it.
+    /// </summary>
+    static async Task MigrateAsync(GatevioDb db, ILogger logger)
+    {
+        var hasTables = await TableExistsAsync(db, "Customers");
+        var hasHistory = await TableExistsAsync(db, "__EFMigrationsHistory");
+
+        if (hasTables && !hasHistory)
+            throw new InvalidOperationException(
+                "This database predates migrations: it has the Gatevio tables but no " +
+                "__EFMigrationsHistory. Delete gatevio.db (and its -wal/-shm files) and " +
+                "start again — the demo estate reseeds in a few seconds. The file holds " +
+                "generated demo data only.");
+
+        var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
+        if (pending.Count > 0)
+            logger.LogInformation("Gatevio: applying {Count} migration(s): {Names}",
+                pending.Count, string.Join(", ", pending));
+
+        await db.Database.MigrateAsync();
+    }
+
+    static async Task<bool> TableExistsAsync(GatevioDb db, string name)
+    {
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open)
+            await conn.OpenAsync();
+
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $n LIMIT 1";
+        var p = cmd.CreateParameter();
+        p.ParameterName = "$n";
+        p.Value = name;
+        cmd.Parameters.Add(p);
+        return await cmd.ExecuteScalarAsync() is not null;
     }
 
     /// <summary>
