@@ -1,0 +1,16 @@
+@page "/no-access"
+@attribute [AllowAnonymous]
+
+@* Where the cookie middleware sends a signed-in user who lacks the role a page
+   requires. It must not be the sign-in form: someone who is already signed in
+   would read that as "your password is wrong" and try again. *@
+
+<PageTitle>Gatevio · No access</PageTitle>
+<PageHeader Title="Not available to your account" />
+
+<div class="content">
+    <div class="note">
+        That page is internal to Gatevio and is not part of your organisation's view.
+        <a href="/">Back to your dashboard →</a>
+    </div>
+</div>

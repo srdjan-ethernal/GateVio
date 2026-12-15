@@ -1,5 +1,6 @@
 @page "/sensors"
 @inject IDbContextFactory<GatevioDb> DbFactory
+@inject Tenant Tenant
 @implements IDisposable
 
 <PageTitle>Gatevio · Sensor fleet</PageTitle>
@@ -99,6 +100,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await Tenant.EnsureAsync();
         await LoadAsync();
         _timer = new Timer(async _ =>
         {
@@ -109,8 +111,10 @@
 
     async Task LoadAsync()
     {
+        var cu = Tenant.CustomerId;
         await using var db = await DbFactory.CreateDbContextAsync();
         _sensors = await db.Sensors.Include(s => s.Site)
+            .Where(s => cu == null || s.Site!.CustomerId == cu)
             .OrderBy(s => s.Status == SensorStatus.Online ? 1 : 0)
             .ThenBy(s => s.Serial)
             .ToListAsync();

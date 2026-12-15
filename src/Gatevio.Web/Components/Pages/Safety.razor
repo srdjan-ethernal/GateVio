@@ -1,5 +1,6 @@
 @page "/safety"
 @inject AnalyticsService Analytics
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · Safety insights</PageTitle>
 <PageHeader Title="Safety insights"
@@ -137,11 +138,14 @@
 
     async Task LoadAsync()
     {
+        await Tenant.EnsureAsync();
+        var cu = Tenant.CustomerId;
+
         var now = DateTime.UtcNow;
         var from = now.AddDays(-_days);
 
-        _ranking = await Analytics.GetSafetyRankingAsync(from, now);
-        _events = await Analytics.GetSafetyEventsAsync(null, from, now, 500);
+        _ranking = await Analytics.GetSafetyRankingAsync(from, now, cu);
+        _events = await Analytics.GetSafetyEventsAsync(null, from, now, 500, cu);
 
         _vulnerable = _events.Count(e =>
             e.Kind is SafetyEventKind.VehiclePedestrianConflict or SafetyEventKind.VehicleCyclistConflict);

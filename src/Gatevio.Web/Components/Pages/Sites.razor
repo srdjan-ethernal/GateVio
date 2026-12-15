@@ -1,9 +1,11 @@
 @page "/sites"
 @inject AnalyticsService Analytics
 @inject IDbContextFactory<GatevioDb> DbFactory
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · Sites</PageTitle>
-<PageHeader Title="Measurement sites" Subtitle="Every instrumented location across all customers" />
+<PageHeader Title="Measurement sites"
+            Subtitle="@(Tenant.IsOperator ? "Every instrumented location across all customers" : $"Instrumented locations for {Tenant.CustomerName}")" />
 
 <div class="content">
     <div class="filters">
@@ -20,7 +22,12 @@
         <table class="data">
             <thead>
                 <tr>
-                    <th>Site</th><th>Type</th><th>Customer</th><th>City</th>
+                    <th>Site</th><th>Type</th>
+                    @if (Tenant.IsOperator)
+                    {
+                        <th>Customer</th>
+                    }
+                    <th>City</th>
                     <th class="num">Sensors</th>
                     <th style="width:120px">14-day trend</th>
                     <th class="num">30-day volume</th>
@@ -39,7 +46,10 @@
                             }
                         </td>
                         <td><span class="chip">@Palette.Label(s.Site.Kind)</span></td>
-                        <td class="muted">@s.Site.Customer?.Name</td>
+                        @if (Tenant.IsOperator)
+                        {
+                            <td class="muted">@s.Site.Customer?.Name</td>
+                        }
                         <td class="muted">@s.Site.City</td>
                         <td class="num">@s.Site.Sensors.Count</td>
                         <td>
@@ -90,20 +100,24 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await Tenant.EnsureAsync();
+        var cu = Tenant.CustomerId;
+
         var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
         var from30 = dayEnd.AddDays(-30);
         var from14 = dayEnd.AddDays(-14);
 
         await using var db = await DbFactory.CreateDbContextAsync();
-        var sites = await db.Sites.Include(s => s.Customer).Include(s => s.Sensors)
+        var sites = await Tenant.ScopeSites(db.Sites)
+            .Include(s => s.Customer).Include(s => s.Sensors)
             .OrderBy(s => s.Customer!.Name).ThenBy(s => s.Name).ToListAsync();
 
-        var volumes = (await Analytics.GetSiteVolumesAsync(from30, dayEnd))
+        var volumes = (await Analytics.GetSiteVolumesAsync(from30, dayEnd, cu))
             .ToDictionary(v => v.SiteId, v => v.Total);
 
         foreach (var s in sites)
         {
-            var d = await Analytics.GetDailyVolumeAsync(s.Id, from14, dayEnd);
+            var d = await Analytics.GetDailyVolumeAsync(s.Id, from14, dayEnd, null, cu);
             _rows.Add(new Row(s,
                 volumes.TryGetValue(s.Id, out var v) ? v : 0,
                 d.Count > 1 ? d.Select(x => (double)x.Total).ToList() : null));

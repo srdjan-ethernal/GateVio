@@ -1,6 +1,7 @@
 @page "/delivery"
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject NavigationManager Nav
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · Data delivery</PageTitle>
 <PageHeader Title="Data delivery" Subtitle="The product is the data — so the API is the product surface" />
@@ -78,7 +79,7 @@
         <div class="card">
             <div class="card-head"><h2 class="card-title">Example response</h2></div>
             <pre class="code">{
-  "site": { "id": @(_sampleSiteId), "name": "Main St &amp; 3rd Ave" },
+  "site": { "id": @(_sampleSiteId), "name": "@(_sampleSiteName)" },
   "granularity": "day",
   "series": [
     { "date": "2026-12-10", "total": 17643 },
@@ -142,19 +143,32 @@
     string _baseUrl = "";
     string? _sampleKey;
     int _sampleSiteId = 1;
+    string _sampleSiteName = "Your site";
 
     protected override async Task OnInitializedAsync()
     {
+        await Tenant.EnsureAsync();
+        var cu = Tenant.CustomerId;
+
         _baseUrl = Nav.BaseUri.TrimEnd('/');
         await using var db = await DbFactory.CreateDbContextAsync();
-        _keys = await db.ApiKeys.Include(k => k.Customer).OrderBy(k => k.Customer!.Name).ToListAsync();
+        _keys = await db.ApiKeys.Include(k => k.Customer)
+            .Where(k => cu == null || k.CustomerId == cu)
+            .OrderBy(k => k.Customer!.Name).ToListAsync();
 
         var first = _keys.FirstOrDefault(k => k.IsActive);
         _sampleKey = first?.Key;
         if (first is not null)
         {
+            // Both the sample request and the sample response name one of this
+            // customer's own sites — a worked example of their data, not someone
+            // else's site name on their screen.
             var site = await db.Sites.FirstOrDefaultAsync(s => s.CustomerId == first.CustomerId);
-            if (site is not null) _sampleSiteId = site.Id;
+            if (site is not null)
+            {
+                _sampleSiteId = site.Id;
+                _sampleSiteName = site.Name;
+            }
         }
     }
 }

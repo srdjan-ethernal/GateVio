@@ -1,6 +1,7 @@
 @page "/analytics"
 @inject AnalyticsService Svc
 @inject IDbContextFactory<GatevioDb> DbFactory
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · Traffic analytics</PageTitle>
 <PageHeader Title="Traffic analytics" Subtitle="Classified counts, day profiles and speed across the network" />
@@ -21,7 +22,7 @@
             }
         </div>
         <span class="muted small">
-            @(_siteId == 0 ? "Whole network" : _sites.FirstOrDefault(s => s.Id == _siteId)?.City) ·
+            @(_siteId == 0 ? Tenant.ScopeLabel : _sites.FirstOrDefault(s => s.Id == _siteId)?.City) ·
             complete days only
         </span>
     </div>
@@ -111,24 +112,29 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await Tenant.EnsureAsync();
         await using var db = await DbFactory.CreateDbContextAsync();
-        _sites = await db.Sites.OrderBy(s => s.Name).ToListAsync();
+        _sites = await Tenant.ScopeSites(db.Sites).OrderBy(s => s.Name).ToListAsync();
         await LoadAsync();
     }
 
     async Task LoadAsync()
     {
+        var cu = Tenant.CustomerId;
         var now = DateTime.UtcNow;
         var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
         var dayStart = dayEnd.AddDays(-_days);
-        int? site = _siteId == 0 ? null : _siteId;
 
-        var daily = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd);
+        // The dropdown only ever holds this tenant's sites, but a hand-typed id
+        // must not slip through: fall back to the scoped "all my sites" view.
+        int? site = _siteId == 0 || _sites.All(s => s.Id != _siteId) ? null : _siteId;
+
+        var daily = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd, null, cu);
         _daily = daily.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
         _total = daily.Sum(d => d.Total);
         _peakDay = daily.OrderByDescending(d => d.Total).FirstOrDefault();
 
-        var mix = await Svc.GetClassMixAsync(site, dayStart, dayEnd);
+        var mix = await Svc.GetClassMixAsync(site, dayStart, dayEnd, cu);
         _classItems = mix.Select(m => (Palette.Label(m.Cls), (double)m.Count, (string?)Palette.For(m.Cls))).ToList();
 
         long all = Math.Max(1, mix.Sum(m => m.Count));
@@ -137,14 +143,14 @@
         _heavyShare = mix.Where(m => m.Cls is RoadUserClass.Truck or RoadUserClass.Bus)
             .Sum(m => m.Count) / (double)all;
 
-        var hours = await Svc.GetHourlyProfileAsync(site, dayStart, dayEnd);
+        var hours = await Svc.GetHourlyProfileAsync(site, dayStart, dayEnd, cu);
         var hMax = Math.Max(1, hours.Max(x => x.AvgPerDay));
         _hourItems = hours.Select(h => ($"{h.Hour:00}", Math.Round(h.AvgPerDay, 0),
             (string?)Palette.Sequential(h.AvgPerDay / hMax))).ToList();
 
         if (site is not null)
         {
-            var bikes = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd, RoadUserClass.Bicycle);
+            var bikes = await Svc.GetDailyVolumeAsync(site, dayStart, dayEnd, RoadUserClass.Bicycle, cu);
             _dailyByClass = bikes.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();
         }
         else _dailyByClass = new();

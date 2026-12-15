@@ -36,6 +36,66 @@ public static class DataSeeder
             sites.Count, rows, sw.Elapsed.TotalSeconds);
     }
 
+    /// <summary>
+    /// Creates one sign-in per customer (using the contact already on the record)
+    /// plus one Gatevio operator account.
+    ///
+    /// The password is supplied by configuration and never hard-coded: with no
+    /// password configured this does nothing, so an environment that has not been
+    /// given one ends up with no accounts rather than with known-default ones.
+    /// Runs on every start and only fills gaps, so it is safe to re-run.
+    /// </summary>
+    public static async Task SeedUsersAsync(GatevioDb db, string? demoPassword, ILogger logger)
+    {
+        if (string.IsNullOrWhiteSpace(demoPassword))
+        {
+            if (!await db.Users.AnyAsync())
+                logger.LogWarning("Gatevio: no Gatevio:DemoPassword configured — no sign-in accounts were created.");
+            return;
+        }
+
+        var customers = await db.Customers.OrderBy(c => c.Id).ToListAsync();
+        var existing = await db.Users.Select(u => u.Email).ToListAsync();
+        var have = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+
+        void Add(string email, string name, UserRole role, int? customerId)
+        {
+            var normalised = email.Trim().ToLowerInvariant();
+            if (!have.Add(normalised)) return;
+
+            var (hash, salt) = Services.PasswordHasher.Create(demoPassword!);
+            db.Users.Add(new AppUser
+            {
+                Email = normalised,
+                DisplayName = name,
+                PasswordHash = hash,
+                PasswordSalt = salt,
+                Role = role,
+                CustomerId = customerId,
+                CreatedUtc = DateTime.UtcNow
+            });
+            added++;
+        }
+
+        // Gatevio staff: the only role that sees across customers.
+        Add("operator@gatevio.com", "Gatevio Operations", UserRole.Operator, null);
+
+        foreach (var c in customers)
+        {
+            var email = string.IsNullOrWhiteSpace(c.ContactEmail)
+                ? $"user{c.Id}@example.com"
+                : c.ContactEmail;
+            Add(email, c.ContactName, UserRole.CustomerUser, c.Id);
+        }
+
+        if (added > 0)
+        {
+            await db.SaveChangesAsync();
+            logger.LogInformation("Gatevio: created {Count} sign-in account(s).", added);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Reference data
     // -----------------------------------------------------------------------

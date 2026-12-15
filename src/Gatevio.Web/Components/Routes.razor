@@ -1,6 +1,35 @@
-﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+﻿@using Microsoft.AspNetCore.Components.Authorization
+
+<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        @* Every page requires a signed-in user unless it opts out with
+           [AllowAnonymous]. Defaulting to closed means a page added later is
+           protected by omission rather than exposed by it. *@
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized Context="auth">
+                @if (auth.User.Identity?.IsAuthenticated != true)
+                {
+                    <RedirectToLogin />
+                }
+                else
+                {
+                    @* Signed in, but not for this page. Bouncing them back to the
+                       sign-in form would read as "your password is wrong". *@
+                    <LayoutView Layout="typeof(Layout.MainLayout)">
+                        <PageHeader Title="Not available to your account" />
+                        <div class="content">
+                            <div class="note">
+                                This page is internal to Gatevio.
+                                <a href="/">Back to your dashboard →</a>
+                            </div>
+                        </div>
+                    </LayoutView>
+                }
+            </NotAuthorized>
+            <Authorizing>
+                <div class="viz-empty">Checking your sign-in…</div>
+            </Authorizing>
+        </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

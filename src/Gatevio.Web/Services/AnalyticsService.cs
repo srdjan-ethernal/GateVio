@@ -38,54 +38,73 @@ public class AnalyticsService
 
     // -----------------------------------------------------------------------
 
-    public async Task<FleetSummary> GetFleetSummaryAsync()
+    public async Task<FleetSummary> GetFleetSummaryAsync(int? customerId = null)
     {
         await using var c = await OpenAsync();
         var now = DateTime.UtcNow;
 
+        string siteScope = Scope(customerId);                                        // tables with SiteId
+        string ownScope = customerId is null ? "" : " AND CustomerId = $cu";         // tables with CustomerId
+
+        // Only bind $cu when a statement actually references it.
+        (string, object)[] P(params (string, object)[] extra) =>
+            customerId is null ? extra : extra.Append(("$cu", (object)customerId.Value)).ToArray();
+
         long v24 = await ScalarLongAsync(c,
-            "SELECT COALESCE(SUM(\"Count\"),0) FROM CountBuckets WHERE BucketStartUtc >= $f", ("$f", now.AddHours(-24)));
+            $"SELECT COALESCE(SUM(\"Count\"),0) FROM CountBuckets WHERE BucketStartUtc >= $f{siteScope}",
+            P(("$f", now.AddHours(-24))));
         long v30 = await ScalarLongAsync(c,
-            "SELECT COALESCE(SUM(\"Count\"),0) FROM CountBuckets WHERE BucketStartUtc >= $f", ("$f", now.AddDays(-30)));
-        int sites = (int)await ScalarLongAsync(c, "SELECT COUNT(*) FROM Sites WHERE IsActive = 1");
-        int sensorsTotal = (int)await ScalarLongAsync(c, "SELECT COUNT(*) FROM Sensors");
-        int online = (int)await ScalarLongAsync(c, "SELECT COUNT(*) FROM Sensors WHERE Status = 0");
+            $"SELECT COALESCE(SUM(\"Count\"),0) FROM CountBuckets WHERE BucketStartUtc >= $f{siteScope}",
+            P(("$f", now.AddDays(-30))));
+        int sites = (int)await ScalarLongAsync(c,
+            $"SELECT COUNT(*) FROM Sites WHERE IsActive = 1{ownScope}", P());
+        int sensorsTotal = (int)await ScalarLongAsync(c,
+            $"SELECT COUNT(*) FROM Sensors WHERE 1=1{siteScope}", P());
+        int online = (int)await ScalarLongAsync(c,
+            $"SELECT COUNT(*) FROM Sensors WHERE Status = 0{siteScope}", P());
         int safety7 = (int)await ScalarLongAsync(c,
-            "SELECT COUNT(*) FROM SafetyEvents WHERE OccurredUtc >= $f", ("$f", now.AddDays(-7)));
-        int pending = (int)await ScalarLongAsync(c, "SELECT COALESCE(SUM(PendingSyncBuckets),0) FROM Sensors");
-        double uptime = await ScalarDoubleAsync(c, "SELECT COALESCE(AVG(Uptime30Day),0) FROM Sensors");
-        long apiCalls = await ScalarLongAsync(c, "SELECT COALESCE(SUM(CallCount),0) FROM ApiKeys");
+            $"SELECT COUNT(*) FROM SafetyEvents WHERE OccurredUtc >= $f{siteScope}",
+            P(("$f", now.AddDays(-7))));
+        int pending = (int)await ScalarLongAsync(c,
+            $"SELECT COALESCE(SUM(PendingSyncBuckets),0) FROM Sensors WHERE 1=1{siteScope}", P());
+        double uptime = await ScalarDoubleAsync(c,
+            $"SELECT COALESCE(AVG(Uptime30Day),0) FROM Sensors WHERE 1=1{siteScope}", P());
+        long apiCalls = await ScalarLongAsync(c,
+            $"SELECT COALESCE(SUM(CallCount),0) FROM ApiKeys WHERE 1=1{ownScope}", P());
         decimal arr = (decimal)await ScalarDoubleAsync(c,
-            "SELECT COALESCE(SUM(Units * AnnualUnitPriceUsd),0) FROM Subscriptions WHERE IsActive = 1");
+            $"SELECT COALESCE(SUM(Units * AnnualUnitPriceUsd),0) FROM Subscriptions WHERE IsActive = 1{ownScope}", P());
 
         return new FleetSummary(sites, online, sensorsTotal, v24, v30, safety7, arr, uptime, pending, apiCalls);
     }
 
     public async Task<List<DayVolume>> GetDailyVolumeAsync(int? siteId, DateTime fromUtc, DateTime toUtc,
-        RoadUserClass? cls = null)
+        RoadUserClass? cls = null, int? customerId = null)
     {
         var where = "BucketStartUtc >= $f AND BucketStartUtc < $t";
         if (siteId is not null) where += " AND SiteId = $s";
         if (cls is not null) where += " AND Class = $c";
+        where += Scope(customerId);
 
         return await QueryAsync(
             $"SELECT date(BucketStartUtc, {LocalShift}) AS d, SUM(\"Count\") " +
             $"FROM CountBuckets WHERE {where} GROUP BY d ORDER BY d",
             r => new DayVolume(DateOnly.Parse(r.GetString(0)), r.GetInt64(1)),
-            Params(siteId, fromUtc, toUtc, cls));
+            Params(siteId, fromUtc, toUtc, cls, customerId));
     }
 
-    public async Task<List<HourVolume>> GetHourlyProfileAsync(int? siteId, DateTime fromUtc, DateTime toUtc)
+    public async Task<List<HourVolume>> GetHourlyProfileAsync(int? siteId, DateTime fromUtc, DateTime toUtc,
+        int? customerId = null)
     {
         var where = "BucketStartUtc >= $f AND BucketStartUtc < $t";
         if (siteId is not null) where += " AND SiteId = $s";
+        where += Scope(customerId);
 
         var days = Math.Max(1, (toUtc - fromUtc).TotalDays);
         var rows = await QueryAsync(
             $"SELECT CAST(strftime('%H', BucketStartUtc, {LocalShift}) AS INTEGER) AS h, SUM(\"Count\") " +
             $"FROM CountBuckets WHERE {where} GROUP BY h ORDER BY h",
             r => (Hour: r.GetInt32(0), Total: r.GetInt64(1)),
-            Params(siteId, fromUtc, toUtc, null));
+            Params(siteId, fromUtc, toUtc, null, customerId));
 
         var byHour = rows.ToDictionary(x => x.Hour, x => x.Total);
         return Enumerable.Range(0, 24)
@@ -104,47 +123,52 @@ public class AnalyticsService
             Params(siteId, fromUtc, toUtc, null));
     }
 
-    public async Task<List<ClassShare>> GetClassMixAsync(int? siteId, DateTime fromUtc, DateTime toUtc)
+    public async Task<List<ClassShare>> GetClassMixAsync(int? siteId, DateTime fromUtc, DateTime toUtc,
+        int? customerId = null)
     {
         var where = "BucketStartUtc >= $f AND BucketStartUtc < $t";
         if (siteId is not null) where += " AND SiteId = $s";
+        where += Scope(customerId);
 
         return await QueryAsync(
             $"SELECT Class, SUM(\"Count\") FROM CountBuckets WHERE {where} GROUP BY Class ORDER BY 2 DESC",
             r => new ClassShare((RoadUserClass)r.GetInt32(0), r.GetInt64(1)),
-            Params(siteId, fromUtc, toUtc, null));
+            Params(siteId, fromUtc, toUtc, null, customerId));
     }
 
-    public async Task<List<SiteVolume>> GetSiteVolumesAsync(DateTime fromUtc, DateTime toUtc)
+    public async Task<List<SiteVolume>> GetSiteVolumesAsync(DateTime fromUtc, DateTime toUtc, int? customerId = null)
     {
+        var siteWhere = customerId is null ? "" : " WHERE s.CustomerId = $cu";
+
         return await QueryAsync(
             "SELECT s.Id, s.Name, s.Kind, s.City, COALESCE(SUM(c.\"Count\"),0) AS total " +
             "FROM Sites s LEFT JOIN CountBuckets c " +
             "  ON c.SiteId = s.Id AND c.BucketStartUtc >= $f AND c.BucketStartUtc < $t " +
-            "GROUP BY s.Id ORDER BY total DESC",
+            $"{siteWhere} GROUP BY s.Id ORDER BY total DESC",
             r => new SiteVolume(r.GetInt32(0), r.GetString(1), (SiteKind)r.GetInt32(2), r.GetString(3), r.GetInt64(4)),
-            Params(null, fromUtc, toUtc, null));
+            Params(null, fromUtc, toUtc, null, customerId));
     }
 
     // --- safety -------------------------------------------------------------
 
-    public async Task<List<SafetyRank>> GetSafetyRankingAsync(DateTime fromUtc, DateTime toUtc)
+    public async Task<List<SafetyRank>> GetSafetyRankingAsync(DateTime fromUtc, DateTime toUtc, int? customerId = null)
     {
         var events = await QueryAsync(
             "SELECT e.SiteId, s.Name, COUNT(*), AVG(e.PetSeconds), " +
             "       SUM(CASE WHEN e.Severity >= 4 THEN 1 ELSE 0 END) " +
             "FROM SafetyEvents e JOIN Sites s ON s.Id = e.SiteId " +
             "WHERE e.OccurredUtc >= $f AND e.OccurredUtc < $t " +
+            (customerId is null ? "" : "AND s.CustomerId = $cu ") +
             "GROUP BY e.SiteId",
             r => (SiteId: r.GetInt32(0), Name: r.GetString(1), Events: r.GetInt32(2),
                   AvgPet: r.GetDouble(3), High: r.GetInt32(4)),
-            Params(null, fromUtc, toUtc, null));
+            Params(null, fromUtc, toUtc, null, customerId));
 
         var exposure = (await QueryAsync(
             "SELECT SiteId, SUM(\"Count\") FROM CountBuckets " +
-            "WHERE BucketStartUtc >= $f AND BucketStartUtc < $t GROUP BY SiteId",
+            $"WHERE BucketStartUtc >= $f AND BucketStartUtc < $t{Scope(customerId)} GROUP BY SiteId",
             r => (SiteId: r.GetInt32(0), Total: r.GetInt64(1)),
-            Params(null, fromUtc, toUtc, null))).ToDictionary(x => x.SiteId, x => x.Total);
+            Params(null, fromUtc, toUtc, null, customerId))).ToDictionary(x => x.SiteId, x => x.Total);
 
         // Exposure-normalised: conflicts per 100k road users, weighted by severity.
         return events.Select(e =>
@@ -159,10 +183,12 @@ public class AnalyticsService
         .ToList();
     }
 
-    public async Task<List<SafetyRow>> GetSafetyEventsAsync(int? siteId, DateTime fromUtc, DateTime toUtc, int limit = 200)
+    public async Task<List<SafetyRow>> GetSafetyEventsAsync(int? siteId, DateTime fromUtc, DateTime toUtc,
+        int limit = 200, int? customerId = null)
     {
         var where = "e.OccurredUtc >= $f AND e.OccurredUtc < $t";
         if (siteId is not null) where += " AND e.SiteId = $s";
+        if (customerId is not null) where += " AND s.CustomerId = $cu";
 
         return await QueryAsync(
             "SELECT e.Id, e.SiteId, s.Name, e.OccurredUtc, e.Kind, e.PartyA, e.PartyB, " +
@@ -172,7 +198,7 @@ public class AnalyticsService
             r => new SafetyRow(r.GetInt64(0), r.GetInt32(1), r.GetString(2), r.GetDateTime(3),
                 (SafetyEventKind)r.GetInt32(4), (RoadUserClass)r.GetInt32(5), (RoadUserClass)r.GetInt32(6),
                 r.GetDouble(7), r.GetDouble(8), r.GetInt32(9), r.GetInt32(10) == 1, r.GetInt32(11) == 1),
-            Params(siteId, fromUtc, toUtc, null));
+            Params(siteId, fromUtc, toUtc, null, customerId));
     }
 
     // --- turning movements ---------------------------------------------------
@@ -314,13 +340,22 @@ public class AnalyticsService
         return c;
     }
 
-    static (string, object)[] Params(int? siteId, DateTime from, DateTime to, RoadUserClass? cls)
+    static (string, object)[] Params(int? siteId, DateTime from, DateTime to, RoadUserClass? cls,
+        int? customerId = null)
     {
         var list = new List<(string, object)> { ("$f", from), ("$t", to) };
         if (siteId is not null) list.Add(("$s", siteId.Value));
         if (cls is not null) list.Add(("$c", (int)cls.Value));
+        if (customerId is not null) list.Add(("$cu", customerId.Value));
         return list.ToArray();
     }
+
+    /// <summary>
+    /// Tenant filter for any table with a SiteId column. A null customerId means
+    /// "every customer" and is only ever passed by an Operator — see <c>Tenant</c>.
+    /// </summary>
+    static string Scope(int? customerId, string siteColumn = "SiteId") =>
+        customerId is null ? "" : $" AND {siteColumn} IN (SELECT Id FROM Sites WHERE CustomerId = $cu)";
 
     async Task<List<T>> QueryAsync<T>(string sql, Func<SqliteDataReader, T> map, params (string Name, object Value)[] ps)
     {

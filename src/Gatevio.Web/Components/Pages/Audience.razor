@@ -1,6 +1,7 @@
 @page "/audience"
 @inject AnalyticsService Analytics
 @inject IDbContextFactory<GatevioDb> DbFactory
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · Audience</PageTitle>
 <PageHeader Title="Audience measurement"
@@ -85,8 +86,9 @@
         var dayEnd = SiteClock.ToUtc(SiteClock.TodayLocal);
         var dayStart = dayEnd.AddDays(-30);
 
+        await Tenant.EnsureAsync();
         await using var db = await DbFactory.CreateDbContextAsync();
-        var sites = await db.Sites.Include(s => s.Customer)
+        var sites = await Tenant.ScopeSites(db.Sites).Include(s => s.Customer)
             .Where(s => s.Kind == SiteKind.AdScreen).OrderBy(s => s.Name).ToListAsync();
 
         foreach (var site in sites)

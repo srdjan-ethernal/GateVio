@@ -255,3 +255,43 @@ public class ReportRun
     public DateTime GeneratedUtc { get; set; }
     public string Summary { get; set; } = "";
 }
+
+// --- access ----------------------------------------------------------------
+
+public enum UserRole
+{
+    /// <summary>Gatevio staff. Sees every customer — the only role that may.</summary>
+    Operator,
+    /// <summary>Belongs to exactly one customer and sees only that customer's sites.</summary>
+    CustomerUser
+}
+
+/// <summary>
+/// A person who can sign in.
+///
+/// Tenancy rule: a CustomerUser's <see cref="CustomerId"/> is the ONLY thing that
+/// decides what they can see. It is never taken from a route, a query string or a
+/// form field — always from the signed-in principal — so a customer cannot reach
+/// another customer's data by editing a URL.
+/// </summary>
+public class AppUser
+{
+    public int Id { get; set; }
+    public string Email { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+
+    /// <summary>PBKDF2-SHA256 derived key, base64.</summary>
+    public string PasswordHash { get; set; } = "";
+    /// <summary>Per-user random salt, base64.</summary>
+    public string PasswordSalt { get; set; } = "";
+
+    public UserRole Role { get; set; } = UserRole.CustomerUser;
+
+    /// <summary>Null for an Operator; required for a CustomerUser.</summary>
+    public int? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? LastLoginUtc { get; set; }
+}

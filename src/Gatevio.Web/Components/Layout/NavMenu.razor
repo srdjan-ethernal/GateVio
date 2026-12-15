@@ -1,4 +1,6 @@
-﻿<nav class="sidebar">
+﻿@inject Tenant Tenant
+
+<nav class="sidebar">
     <div class="brand">
         <div class="brand-name"><span class="brand-mark"></span>Gatevio</div>
         <div class="brand-sub">Traffic measurement platform</div>
@@ -18,10 +20,37 @@
         <NavLink href="sensors"><span class="nav-ico">⚇</span>Sensor fleet</NavLink>
         <NavLink href="reports"><span class="nav-ico">▦</span>Reports</NavLink>
 
-        <div class="nav-section">Business</div>
-        <NavLink href="customers"><span class="nav-ico">⚑</span>Customers</NavLink>
+        <div class="nav-section">@(Tenant.IsOperator ? "Business" : "Account")</div>
+        @if (Tenant.IsOperator)
+        {
+            <NavLink href="customers"><span class="nav-ico">⚑</span>Customers</NavLink>
+        }
         <NavLink href="delivery"><span class="nav-ico">⇄</span>Data delivery</NavLink>
         <NavLink href="platform"><span class="nav-ico">ⓘ</span>Platform</NavLink>
+    </div>
+
+    <div class="sidebar-user">
+        <div class="su-name">@Tenant.DisplayName</div>
+        <div class="su-scope">
+            @if (Tenant.IsOperator)
+            {
+                <span class="su-badge">Operator · all customers</span>
+            }
+            else
+            {
+                <span>@Tenant.CustomerName</span>
+            }
+        </div>
+        <form method="post" action="/account/logout">
+            @{
+                var token = Antiforgery.GetAntiforgeryToken();
+            }
+            @if (token is not null)
+            {
+                <input type="hidden" name="@token.FormFieldName" value="@token.Value" />
+            }
+            <button class="su-signout" type="submit">Sign out</button>
+        </form>
     </div>
 
     <div class="sidebar-foot">
@@ -29,3 +58,9 @@
         <span style="color:#4e637d">No plates. No fines. Counts only.</span>
     </div>
 </nav>
+
+@code {
+    [Inject] private Microsoft.AspNetCore.Components.Forms.AntiforgeryStateProvider Antiforgery { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync() => await Tenant.EnsureAsync();
+}

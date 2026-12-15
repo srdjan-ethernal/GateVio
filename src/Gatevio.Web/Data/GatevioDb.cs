@@ -18,6 +18,7 @@ public class GatevioDb : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+    public DbSet<AppUser> Users => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -52,5 +53,10 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Customer).WithMany()
             .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ApiKey>().HasIndex(x => x.Key).IsUnique();
+
+        b.Entity<AppUser>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<AppUser>().HasIndex(x => x.Email).IsUnique();
     }
 }

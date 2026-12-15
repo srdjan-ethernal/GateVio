@@ -1,0 +1,58 @@
+@page "/login"
+@layout BlankLayout
+@attribute [AllowAnonymous]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@inject AntiforgeryStateProvider Antiforgery
+
+<PageTitle>Gatevio · Sign in</PageTitle>
+
+<div class="auth-card">
+    <div class="auth-brand">
+        <span class="brand-mark"></span>
+        <div>
+            <div class="auth-name">Gatevio</div>
+            <div class="auth-sub">Traffic measurement platform</div>
+        </div>
+    </div>
+
+    @if (HasError)
+    {
+        <div class="auth-error" role="alert">
+            <strong>Sign-in failed.</strong> Check the email address and password and try again.
+        </div>
+    }
+
+    <form method="post" action="/account/login">
+        @{
+            var token = Antiforgery.GetAntiforgeryToken();
+        }
+        @if (token is not null)
+        {
+            <input type="hidden" name="@token.FormFieldName" value="@token.Value" />
+        }
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+
+        <label class="auth-label" for="email">Work email</label>
+        <input class="auth-input" id="email" name="email" type="email" autocomplete="username"
+               required autofocus placeholder="you@yourcity.gov" />
+
+        <label class="auth-label" for="password">Password</label>
+        <input class="auth-input" id="password" name="password" type="password"
+               autocomplete="current-password" required placeholder="••••••••" />
+
+        <button class="auth-btn" type="submit">Sign in</button>
+    </form>
+
+    <p class="auth-foot">
+        You see only your own organisation's sites. Gatevio stores no licence plates
+        and issues no fines.
+    </p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+
+    bool HasError => !string.IsNullOrEmpty(Error);
+}

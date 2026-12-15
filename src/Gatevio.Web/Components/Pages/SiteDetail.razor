@@ -1,10 +1,21 @@
 @page "/sites/{Id:int}"
 @inject AnalyticsService Analytics
 @inject IDbContextFactory<GatevioDb> DbFactory
+@inject Tenant Tenant
 
 <PageTitle>Gatevio · @(_site?.Name ?? "Site")</PageTitle>
 
-@if (_site is null)
+@if (_notFound)
+{
+    <PageHeader Title="Site not found" />
+    <div class="content">
+        <div class="note">
+            This site does not exist, or it belongs to another organisation.
+            <a href="/sites">Back to your sites →</a>
+        </div>
+    </div>
+}
+else if (_site is null)
 {
     <PageHeader Title="Site" />
     <div class="content"><div class="viz-empty">Loading…</div></div>
@@ -215,6 +226,7 @@ else
     [Parameter] public int Id { get; set; }
 
     Site? _site;
+    bool _notFound;
     int _days = 14;
     long _total;
     int _peakHour;
@@ -235,9 +247,18 @@ else
 
     async Task LoadAsync()
     {
+        await Tenant.EnsureAsync();
+
         await using var db = await DbFactory.CreateDbContextAsync();
-        _site = await db.Sites.Include(s => s.Customer).Include(s => s.Sensors)
+
+        // The tenant filter is applied in the query itself, so a site belonging to
+        // another customer is simply not found. Same answer as a site that does not
+        // exist — a different one would confirm that it does.
+        _site = await Tenant.ScopeSites(db.Sites)
+            .Include(s => s.Customer).Include(s => s.Sensors)
             .FirstOrDefaultAsync(s => s.Id == Id);
+
+        _notFound = _site is null;
         if (_site is null) return;
 
         var now = DateTime.UtcNow;

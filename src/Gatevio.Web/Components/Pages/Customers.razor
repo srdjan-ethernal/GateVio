@@ -1,4 +1,6 @@
 @page "/customers"
+@* Gatevio-internal: shows commercial terms across every customer. *@
+@attribute [Authorize(Roles = nameof(UserRole.Operator))]
 @inject IDbContextFactory<GatevioDb> DbFactory
 
 <PageTitle>Gatevio · Customers</PageTitle>
