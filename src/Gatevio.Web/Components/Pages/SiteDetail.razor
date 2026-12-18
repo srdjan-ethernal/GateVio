@@ -1,6 +1,7 @@
 @page "/sites/{Id:int}"
 @inject AnalyticsService Analytics
 @inject AccuracyService Acc
+@inject StudyService StudySvc
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
 
@@ -37,12 +38,26 @@ else
             <span class="muted small">@_site.Sensors.Count sensor(s) · commissioned @_site.CommissionedOn.ToString("MMM yyyy")</span>
         </div>
 
-        @if (_site.InterventionDate is not null)
+        @foreach (var st in _siteStudies)
         {
             <div class="note mb16">
-                <strong>Before/after study.</strong> @_site.InterventionNote —
-                intervention @_site.InterventionDate.Value.ToString("d MMM yyyy").
-                <a href="/reports">Open the before/after report →</a>
+                <strong>Before/after study.</strong> @st.Title —
+                intervention @SiteClock.ToLocal(st.InterventionUtc).ToString("d MMM yyyy").
+                @if (!st.HasControl)
+                {
+                    <span class="warn-text">Uncontrolled. </span>
+                }
+                <a href="/studies/@st.Id">Open the study →</a>
+            </div>
+        }
+        @if (_controlFor.Count > 0)
+        {
+            <div class="note mb16">
+                <strong>Control site.</strong> This site is used as the untreated comparison for
+                @foreach (var (st, i) in _controlFor.Select((x, i) => (x, i)))
+                {
+                    @(i > 0 ? ", " : "")<a href="/studies/@st.Id">@st.Title</a>
+                }. Nothing was changed here, which is the point.
             </div>
         }
 
@@ -249,6 +264,8 @@ else
     double _avgSpeed;
     SiteAccuracy _acc = new(0, "", 0, null, new());
     double? _band;
+    List<Study> _siteStudies = new();
+    List<Study> _controlFor = new();
 
     List<(string, double)> _daily = new();
     List<(string, double)> _occupancy = new();
@@ -295,6 +312,11 @@ else
         // runs, weighted by the class mix just loaded — never from a fleet average.
         _acc = await Acc.GetSiteAccuracyAsync(Id);
         _band = AccuracyService.WeightedBand(_acc, mix.Select(m => (m.Cls, m.Count)));
+
+        // Studies about this site, and studies that lean on it as their control.
+        var studies = await StudySvc.GetStudiesAsync(Tenant.CustomerId);
+        _siteStudies = studies.Where(s => s.SiteId == Id).ToList();
+        _controlFor = studies.Where(s => s.ControlSiteId == Id).ToList();
 
         var hours = await Analytics.GetHourlyProfileAsync(Id, from, now);
         var hMax = Math.Max(1, hours.Max(x => x.AvgPerDay));

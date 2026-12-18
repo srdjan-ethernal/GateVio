@@ -1,0 +1,115 @@
+@page "/studies"
+@inject StudyService StudySvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Before/after studies</PageTitle>
+<PageHeader Title="Before/after studies"
+            Subtitle="Did the change to the street do what it was meant to do?" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>A percentage on its own proves nothing.</strong> Traffic moves week to week on its
+        own — weather, school terms, fuel prices. A study here reports the interval around the
+        change, subtracts an untreated comparison site where one exists, and says plainly when the
+        difference is too small to separate from ordinary variation.
+    </div>
+
+    @if (_loading)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else if (_results.Count == 0)
+    {
+        <div class="card"><div class="viz-empty">No before/after studies configured.</div></div>
+    }
+    else
+    {
+        @foreach (var r in _results)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">
+                        <a href="/studies/@r.Study.Id">@r.Study.Title</a>
+                    </h2>
+                    <span class="card-note">
+                        @r.SiteName · @SiteClock.ToLocal(r.Study.InterventionUtc).ToString("d MMM yyyy")
+                    </span>
+                </div>
+
+                <div class="study-strip">
+                    @if (r.Study.HasControl)
+                    {
+                        <span class="vbadge badge-ok">Controlled vs @r.ControlSiteName</span>
+                    }
+                    else
+                    {
+                        <span class="vbadge badge-part">Uncontrolled — read with care</span>
+                    }
+                    <span class="muted small">
+                        @r.Study.WindowDays-day windows ·
+                        @r.Study.WashoutDays-day washout ·
+                        @r.Metrics.Count(m => m.Headline?.Significant == true) of @r.Metrics.Count metrics moved
+                    </span>
+                </div>
+
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Metric</th><th class="num">Before</th><th class="num">After</th>
+                            <th class="num">Change</th><th>Verdict</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in r.Metrics)
+                        {
+                            <tr>
+                                <td><strong>@StudyService.Label(m.Metric)</strong>
+                                    <span class="muted small"> @m.Unit</span></td>
+                                <td class="num">@m.TreatedBefore.Mean.ToString("N1")</td>
+                                <td class="num">@m.TreatedAfter.Mean.ToString("N1")</td>
+                                <td class="num">
+                                    @if (m.Headline is Estimate e)
+                                    {
+                                        <strong>@((e.Value >= 0 ? "+" : "") + e.Value.ToString("N1"))</strong>
+                                    }
+                                    else
+                                    {
+                                        <span class="warn-text">—</span>
+                                    }
+                                </td>
+                                <td class="small">
+                                    @if (m.Headline is Estimate v)
+                                    {
+                                        @(v.Significant
+                                            ? (v.Value > 0 ? "Increase" : "Decrease")
+                                            : "No detectable change")
+                                    }
+                                    else
+                                    {
+                                        <span class="warn-text">not enough data</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="card-foot">
+                    <a href="/studies/@r.Study.Id">Full study, intervals and caveats →</a>
+                </p>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    bool _loading = true;
+    List<StudyResult> _results = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        foreach (var s in await StudySvc.GetStudiesAsync(Tenant.CustomerId))
+            _results.Add(await StudySvc.BuildAsync(s));
+        _loading = false;
+    }
+}

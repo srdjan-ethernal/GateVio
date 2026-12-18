@@ -64,6 +64,36 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Before/after studies
+
+The usual before/after in this market is two totals and a percentage. That number
+credits the intervention with the season, the weather and everything else that
+moved in the same weeks, and it never says whether the change is bigger than the
+week-to-week noise it was measured against.
+
+A `Study` here is a first-class record because a credible evaluation is defined
+by what it throws away and what it compares against, not only by the date of the
+works:
+
+- **Washout.** Days either side of the intervention are excluded — construction,
+  and the weeks before people change their habits.
+- **Equal windows**, aligned to local midnight at the site. A window that starts
+  mid-afternoon makes its first and last days partial, and a partial day in a
+  daily series is an outlier that inflates the variance and buries the effect.
+- **A control site**: comparable, untreated, and belonging to the same customer.
+  Where one exists the headline figure is a difference-in-differences — what
+  happened here over and above what happened there. Where one does not, the study
+  says so prominently and reports the raw change instead.
+- **Intervals, not percentages.** Each metric carries a Welch 95% interval over
+  daily values. An interval crossing zero is reported as "no detectable change".
+- **Stated limits.** Every study lists what it cannot account for, on the page
+  rather than in a footnote.
+
+Counting days matters: a day with no conflicts is a real zero and enters the
+series as one, otherwise a rare event's mean is computed only over the days it
+happened on. A missing speed, by contrast, is not a speed of zero, so that metric
+skips the day.
+
 ## Repository layout
 
 ```

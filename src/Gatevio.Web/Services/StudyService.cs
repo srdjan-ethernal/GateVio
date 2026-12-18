@@ -1,0 +1,255 @@
+using Gatevio.Web.Data;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Gatevio.Web.Services;
+
+/// <summary>What a study measures. Each one reduces to a daily series per site.</summary>
+public enum StudyMetric
+{
+    AllRoadUsers, MotorVehicles, Cyclists, Pedestrians, AverageSpeed, Conflicts
+}
+
+/// <summary>One metric's result for one study.</summary>
+public record MetricResult(
+    StudyMetric Metric,
+    string Unit,
+    Sample TreatedBefore, Sample TreatedAfter,
+    Sample? ControlBefore, Sample? ControlAfter,
+    Estimate? Change,            // treated site, after minus before
+    Estimate? Adjusted,          // difference-in-differences, when a control exists
+    bool LowerIsBetter)
+{
+    /// <summary>The estimate a reader should quote: adjusted when there is one.</summary>
+    public Estimate? Headline => Adjusted ?? Change;
+
+    public double? PercentChange =>
+        TreatedBefore.Mean > 0 && Change is not null
+            ? Change.Value.Value / TreatedBefore.Mean
+            : null;
+}
+
+public record StudyWindows(DateTime BeforeFrom, DateTime BeforeTo, DateTime AfterFrom, DateTime AfterTo);
+
+public record StudyResult(
+    Study Study,
+    string SiteName,
+    string? ControlSiteName,
+    StudyWindows Windows,
+    List<MetricResult> Metrics,
+    List<string> Caveats);
+
+/// <summary>
+/// Produces before/after evaluations that a sceptic can argue with.
+///
+/// The market's usual before/after is two totals and a percentage. That number
+/// credits the intervention with the season, the weather and everything else
+/// that moved in the same weeks, and it never says whether the change is larger
+/// than the week-to-week noise it was measured against. This service reports the
+/// interval, subtracts an untreated control where one exists, and names what it
+/// still cannot account for.
+/// </summary>
+public class StudyService(string connectionString, IDbContextFactory<GatevioDb> dbFactory)
+{
+    const string LocalShift = "'-8 hours'";
+
+    public async Task<List<Study>> GetStudiesAsync(int? customerId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Studies.AsNoTracking()
+            .Include(s => s.Site).Include(s => s.ControlSite)
+            .Where(s => customerId == null || s.Site!.CustomerId == customerId)
+            .OrderByDescending(s => s.InterventionUtc)
+            .ToListAsync();
+    }
+
+    public async Task<StudyResult?> GetResultAsync(int studyId, int? customerId = null)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        // The customer filter sits inside the query, so another customer's study
+        // is "not found" rather than refused — the same rule as sites.
+        var study = await db.Studies.AsNoTracking()
+            .Include(s => s.Site).Include(s => s.ControlSite)
+            .Where(s => customerId == null || s.Site!.CustomerId == customerId)
+            .FirstOrDefaultAsync(s => s.Id == studyId);
+
+        if (study is null) return null;
+        return await BuildAsync(study);
+    }
+
+    public async Task<StudyResult> BuildAsync(Study study)
+    {
+        var w = Windows(study);
+        var metrics = new List<MetricResult>();
+
+        foreach (var m in Enum.GetValues<StudyMetric>())
+        {
+            var tb = Sample.From(await SeriesAsync(study.SiteId, m, w.BeforeFrom, w.BeforeTo));
+            var ta = Sample.From(await SeriesAsync(study.SiteId, m, w.AfterFrom, w.AfterTo));
+
+            Sample? cb = null, ca = null;
+            if (study.ControlSiteId is int c)
+            {
+                cb = Sample.From(await SeriesAsync(c, m, w.BeforeFrom, w.BeforeTo));
+                ca = Sample.From(await SeriesAsync(c, m, w.AfterFrom, w.AfterTo));
+            }
+
+            var change = Stats.Difference(ta, tb);
+            Estimate? adjusted = cb is Sample cbv && ca is Sample cav
+                ? Stats.DifferenceInDifferences(ta, tb, cav, cbv)
+                : null;
+
+            metrics.Add(new MetricResult(
+                m, Unit(m), tb, ta, cb, ca, change, adjusted, LowerIsBetter(m)));
+        }
+
+        return new StudyResult(
+            study, study.Site?.Name ?? "", study.ControlSite?.Name,
+            w, metrics, Caveats(study, metrics));
+    }
+
+    /// <summary>
+    /// The two windows, equal in length, separated by the washout on both sides
+    /// of the intervention.
+    ///
+    /// Both are aligned to local midnight at the site. A window that starts
+    /// mid-afternoon would make its first and last days partial, and a partial
+    /// day entering a daily series as though it were a whole one is an outlier
+    /// that inflates the variance and buries whatever effect is there.
+    /// </summary>
+    public static StudyWindows Windows(Study s)
+    {
+        var day = SiteClock.ToLocal(s.InterventionUtc).Date;
+
+        var afterFrom = day.AddDays(s.WashoutDays);
+        var afterTo = afterFrom.AddDays(s.WindowDays);
+        var beforeTo = day.AddDays(-s.WashoutDays);
+        var beforeFrom = beforeTo.AddDays(-s.WindowDays);
+
+        return new StudyWindows(
+            SiteClock.ToUtc(beforeFrom), SiteClock.ToUtc(beforeTo),
+            SiteClock.ToUtc(afterFrom), SiteClock.ToUtc(afterTo));
+    }
+
+    /// <summary>
+    /// What this study cannot account for, stated on the study rather than in a
+    /// footnote. Each entry is a reason a reader might be right to doubt the result.
+    /// </summary>
+    static List<string> Caveats(Study s, List<MetricResult> metrics)
+    {
+        var list = new List<string>();
+
+        if (!s.HasControl)
+            list.Add("No control site. Everything that changed in these weeks for reasons "
+                   + "unrelated to the intervention — weather, season, fuel prices, roadworks "
+                   + "elsewhere — is still inside this result. Read it as a description of what "
+                   + "happened, not as a measurement of what the intervention caused.");
+
+        var thin = metrics.Where(m => m.TreatedAfter.N < 7 || m.TreatedBefore.N < 7).ToList();
+        if (thin.Count > 0)
+            list.Add($"Fewer than seven days in a window for {thin.Count} metric(s). "
+                   + "A window shorter than a week cannot average out the day-of-week pattern, "
+                   + "so those intervals are wide for a reason.");
+
+        var none = metrics.Where(m => m.Headline is null).ToList();
+        if (none.Count > 0)
+            list.Add($"{none.Count} metric(s) had too few observations to carry an interval at all. "
+                   + "They are shown without one rather than with an estimated one.");
+
+        list.Add("The windows are consecutive stretches of calendar time, not matched on weather. "
+               + "A control site absorbs weather only to the extent that it had the same weather.");
+
+        return list;
+    }
+
+    public static string Label(StudyMetric m) => m switch
+    {
+        StudyMetric.AllRoadUsers => "All road users",
+        StudyMetric.MotorVehicles => "Motor vehicles",
+        StudyMetric.Cyclists => "Cyclists",
+        StudyMetric.Pedestrians => "Pedestrians",
+        StudyMetric.AverageSpeed => "Average vehicle speed",
+        StudyMetric.Conflicts => "Conflicts",
+        _ => m.ToString()
+    };
+
+    static string Unit(StudyMetric m) => m switch
+    {
+        StudyMetric.AverageSpeed => "km/h",
+        _ => "per day"
+    };
+
+    /// <summary>
+    /// Whether a fall is the good outcome. Used only to colour the result, never
+    /// to decide significance — the statistics do not know what anyone wanted.
+    /// </summary>
+    static bool LowerIsBetter(StudyMetric m) =>
+        m is StudyMetric.AverageSpeed or StudyMetric.Conflicts;
+
+    /// <summary>One value per local day, which is the unit of observation for every test.</summary>
+    async Task<List<double>> SeriesAsync(int siteId, StudyMetric m, DateTime fromUtc, DateTime toUtc)
+    {
+        var sql = m switch
+        {
+            StudyMetric.Conflicts =>
+                $"SELECT date(OccurredUtc, {LocalShift}) AS d, COUNT(*) FROM SafetyEvents " +
+                "WHERE SiteId = $s AND OccurredUtc >= $f AND OccurredUtc < $t GROUP BY d ORDER BY d",
+
+            StudyMetric.AverageSpeed =>
+                $"SELECT date(BucketStartUtc, {LocalShift}) AS d, AVG(AvgSpeedKph) FROM CountBuckets " +
+                "WHERE SiteId = $s AND BucketStartUtc >= $f AND BucketStartUtc < $t " +
+                $"AND {MotorVehicles} AND AvgSpeedKph > 0 GROUP BY d ORDER BY d",
+
+            _ =>
+                $"SELECT date(BucketStartUtc, {LocalShift}) AS d, SUM(\"Count\") FROM CountBuckets " +
+                "WHERE SiteId = $s AND BucketStartUtc >= $f AND BucketStartUtc < $t" +
+                ClassFilter(m) + " GROUP BY d ORDER BY d"
+        };
+
+        await using var c = new SqliteConnection(connectionString);
+        await c.OpenAsync();
+        await using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Parameters.AddWithValue("$s", siteId);
+        cmd.Parameters.AddWithValue("$f", fromUtc);
+        cmd.Parameters.AddWithValue("$t", toUtc);
+
+        var byDay = new Dictionary<string, double>();
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+            if (!r.IsDBNull(1)) byDay[r.GetString(0)] = r.GetDouble(1);
+
+        // Fill the window day by day. A day on which nothing was counted is a
+        // real zero and must enter the series as one: conflicts are rare, so
+        // dropping the quiet days would turn "0.3 conflicts a day" into "1.0 a
+        // day" and leave no variance for any test to work with.
+        //
+        // A missing speed is not a speed of zero, so that metric skips the day
+        // instead.
+        var values = new List<double>();
+        var fillZeros = m != StudyMetric.AverageSpeed;
+
+        for (var d = SiteClock.ToLocal(fromUtc).Date; d < SiteClock.ToLocal(toUtc).Date; d = d.AddDays(1))
+        {
+            var key = d.ToString("yyyy-MM-dd");
+            if (byDay.TryGetValue(key, out var v)) values.Add(v);
+            else if (fillZeros) values.Add(0);
+        }
+
+        return values;
+    }
+
+    /// <summary>Car, Truck, Bus, Motorcycle — named from the enum so a reordering cannot silently change it.</summary>
+    static readonly string MotorVehicles =
+        $"Class IN ({(int)RoadUserClass.Car},{(int)RoadUserClass.Truck}," +
+        $"{(int)RoadUserClass.Bus},{(int)RoadUserClass.Motorcycle})";
+
+    static string ClassFilter(StudyMetric m) => m switch
+    {
+        StudyMetric.MotorVehicles => $" AND {MotorVehicles}",
+        StudyMetric.Cyclists => $" AND Class = {(int)RoadUserClass.Bicycle}",
+        StudyMetric.Pedestrians => $" AND Class = {(int)RoadUserClass.Pedestrian}",
+        _ => ""
+    };
+}

@@ -103,8 +103,10 @@ public class Site
     public int? SpeedLimitKph { get; set; }
 
     /// <summary>Set when the site is part of a before/after study.</summary>
-    public DateTime? InterventionDate { get; set; }
-    public string? InterventionNote { get; set; }
+    // When a change to this street is evaluated, the dates and the comparison
+    // live on a Study, not here: a study is defined by its washout and its
+    // control as much as by the date, and two records of the same date would
+    // eventually disagree.
 
     public DateTime CommissionedOn { get; set; }
     public bool IsActive { get; set; } = true;
@@ -254,6 +256,57 @@ public class ReportRun
     public DateTime ToUtc { get; set; }
     public DateTime GeneratedUtc { get; set; }
     public string Summary { get; set; } = "";
+}
+
+// --- before/after studies --------------------------------------------------
+
+/// <summary>
+/// A before/after evaluation of one change to the street.
+///
+/// This is a first-class record rather than two dates on a site because a
+/// credible study is defined by what it excludes and what it compares against,
+/// not just by when the work happened: the settling-in period that must be
+/// thrown away, and the untreated site that absorbs everything else that
+/// changed in the same weeks — weather, fuel prices, school terms, a diversion
+/// three streets over.
+///
+/// A study with no control site is still produced, and still says so loudly.
+/// A naive before/after is what most of this market ships; the product's claim
+/// is to label it, not to hide it.
+/// </summary>
+public class Study
+{
+    public int Id { get; set; }
+    public int SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public string Title { get; set; } = "";
+    /// <summary>What was physically changed on the street.</summary>
+    public string Intervention { get; set; } = "";
+    public DateTime InterventionUtc { get; set; }
+
+    /// <summary>
+    /// Days on each side of the intervention that are excluded from both
+    /// windows: construction, and the weeks where people have not yet changed
+    /// their habits. Counting them would dilute whatever effect exists.
+    /// </summary>
+    public int WashoutDays { get; set; } = 3;
+
+    /// <summary>Length of each window, in days. The two windows are equal by construction.</summary>
+    public int WindowDays { get; set; } = 14;
+
+    /// <summary>
+    /// A comparable site that did NOT receive the intervention. Optional, and
+    /// its absence is reported rather than assumed away.
+    /// </summary>
+    public int? ControlSiteId { get; set; }
+    public Site? ControlSite { get; set; }
+    /// <summary>Why this control was chosen — a buyer is entitled to challenge it.</summary>
+    public string ControlRationale { get; set; } = "";
+
+    public DateTime CreatedUtc { get; set; }
+
+    public bool HasControl => ControlSiteId is not null;
 }
 
 // --- validation ------------------------------------------------------------

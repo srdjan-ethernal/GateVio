@@ -1,0 +1,231 @@
+@page "/studies/{Id:int}"
+@inject StudyService StudySvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · @(_result?.Study.Title ?? "Study")</PageTitle>
+
+@if (_notFound)
+{
+    <PageHeader Title="Study not found" Subtitle="No study with that reference is available to your account" />
+    <div class="content"><div class="card"><div class="viz-empty">Study not found.</div></div></div>
+}
+else if (_result is null)
+{
+    <div class="content"><div class="viz-empty">Loading…</div></div>
+}
+else
+{
+    var r = _result;
+    <PageHeader Title="@r.Study.Title" Subtitle="@($"{r.SiteName} · intervention {SiteClock.ToLocal(r.Study.InterventionUtc):d MMM yyyy}")" />
+
+    <div class="content">
+        <div class="note mb16">
+            <strong>@r.Study.Intervention</strong>
+        </div>
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Design</div>
+                <div class="tile-value">@(r.Study.HasControl ? "Controlled" : "Uncontrolled")</div>
+                <div class="tile-foot">
+                    @if (r.Study.HasControl)
+                    {
+                        <span>vs @r.ControlSiteName</span>
+                    }
+                    else
+                    {
+                        <span class="warn-text">no comparison site</span>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Window</div>
+                <div class="tile-value">@r.Study.WindowDays<span class="tile-unit"> days each</span></div>
+                <div class="tile-foot">Before and after, equal by construction</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Washout</div>
+                <div class="tile-value">@r.Study.WashoutDays<span class="tile-unit"> days</span></div>
+                <div class="tile-foot">Excluded either side of the works</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Metrics that moved</div>
+                <div class="tile-value">@r.Metrics.Count(m => m.Headline?.Significant == true)<span class="tile-unit"> / @r.Metrics.Count</span></div>
+                <div class="tile-foot">Beyond week-to-week variation</div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Results</h2>
+                <span class="card-note">
+                    @(r.Study.HasControl
+                        ? "Change at this site after subtracting the control"
+                        : "Change at this site — nothing subtracted")
+                </span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Metric</th>
+                        <th class="num">Before</th>
+                        <th class="num">After</th>
+                        <th class="num">Change</th>
+                        <th class="num">95% interval</th>
+                        <th>Verdict</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in r.Metrics)
+                    {
+                        var e = m.Headline;
+                        <tr>
+                            <td>
+                                <strong>@StudyService.Label(m.Metric)</strong>
+                                <div class="small muted">@m.Unit</div>
+                            </td>
+                            <td class="num">@m.TreatedBefore.Mean.ToString("N1")</td>
+                            <td class="num">@m.TreatedAfter.Mean.ToString("N1")</td>
+                            <td class="num">
+                                @if (e is Estimate est)
+                                {
+                                    <strong style="color:@Verdict(m, est).Colour">@Signed(est.Value)</strong>
+                                }
+                                else
+                                {
+                                    <span class="warn-text">—</span>
+                                }
+                            </td>
+                            <td class="num muted small">
+                                @if (e is Estimate ci)
+                                {
+                                    <span>@Signed(ci.Low) to @Signed(ci.High)</span>
+                                }
+                                else
+                                {
+                                    <span class="warn-text">too few days</span>
+                                }
+                            </td>
+                            <td class="small">
+                                @if (e is Estimate v)
+                                {
+                                    <span style="color:@Verdict(m, v).Colour;font-weight:600">@Verdict(m, v).Text</span>
+                                }
+                                else
+                                {
+                                    <span class="warn-text">not enough data</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="card-foot">
+                An interval that crosses zero means the change is not distinguishable from the
+                ordinary week-to-week variation at this site. That is a result, not a failure of
+                the study — it says the effect, if there is one, is smaller than this design can see.
+            </p>
+        </div>
+
+        @if (r.Study.HasControl)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">What the control removes</h2>
+                    <span class="card-note">@r.ControlSiteName · untreated</span>
+                </div>
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Metric</th>
+                            <th class="num">Raw change here</th>
+                            <th class="num">Change at control</th>
+                            <th class="num">Attributed to the work</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in r.Metrics)
+                        {
+                            <tr>
+                                <td><strong>@StudyService.Label(m.Metric)</strong></td>
+                                <td class="num muted">@(m.Change is Estimate c ? Signed(c.Value) : "—")</td>
+                                <td class="num muted">
+                                    @(m.ControlAfter is Sample ca && m.ControlBefore is Sample cb
+                                        ? Signed(ca.Mean - cb.Mean) : "—")
+                                </td>
+                                <td class="num">
+                                    <strong>@(m.Adjusted is Estimate a ? Signed(a.Value) : "—")</strong>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="card-foot">
+                    <strong>Why this column exists.</strong> @r.Study.ControlRationale
+                </p>
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What this study cannot tell you</h2>
+                <span class="card-note">Stated here, not in a footnote</span>
+            </div>
+            <div class="method">
+                <ul class="caveats">
+                    @foreach (var c in r.Caveats)
+                    {
+                        <li>@c</li>
+                    }
+                </ul>
+                <h3>Windows used</h3>
+                <p>
+                    Before: @SiteClock.ToLocal(r.Windows.BeforeFrom).ToString("d MMM") –
+                    @SiteClock.ToLocal(r.Windows.BeforeTo).ToString("d MMM yyyy").
+                    After: @SiteClock.ToLocal(r.Windows.AfterFrom).ToString("d MMM") –
+                    @SiteClock.ToLocal(r.Windows.AfterTo).ToString("d MMM yyyy").
+                    The @r.Study.WashoutDays days either side of the intervention are excluded.
+                </p>
+                <p>
+                    Each window contributes one value per day, and every interval here is a Welch
+                    interval over those daily values — the two windows are not assumed to be equally
+                    variable. Accuracy of the underlying counts is a separate question, answered on
+                    the <a href="/accuracy">accuracy page</a>.
+                </p>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    StudyResult? _result;
+    bool _notFound;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _result = await StudySvc.GetResultAsync(Id, Tenant.CustomerId);
+        _notFound = _result is null;
+    }
+
+    static string Signed(double v) => (v >= 0 ? "+" : "") + v.ToString("N1");
+
+    record VerdictText(string Text, string Colour);
+
+    /// <summary>
+    /// Wording and colour for one result. Direction is judged against what the
+    /// metric means, but significance is never — the statistics do not know what
+    /// anyone was hoping for.
+    /// </summary>
+    static VerdictText Verdict(MetricResult m, Estimate e)
+    {
+        if (!e.Significant) return new("No detectable change", "#5b6878");
+
+        var good = m.LowerIsBetter ? e.Value < 0 : e.Value > 0;
+        var colour = good ? "#006c10" : "#a52627";
+        var direction = e.Value > 0 ? "Increase" : "Decrease";
+        return new(direction, colour);
+    }
+}

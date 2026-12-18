@@ -1,5 +1,6 @@
 @page "/reports"
 @inject AnalyticsService Analytics
+@inject StudyService StudySvc
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
 
@@ -18,9 +19,9 @@
     @if (_tab == "ba")
     {
         <div class="note mb16">
-            <strong>Matched windows.</strong> The comparison uses equal-length periods either side of
-            the intervention date, measured by the same sensor at the same place. That is what makes
-            the result defensible when someone challenges it.
+            <strong>Matched windows, and a control where one exists.</strong> Each study uses
+            equal-length periods either side of the intervention, discards the settling-in days,
+            and reports the interval around the change rather than a bare percentage.
         </div>
 
         @if (_studies.Count == 0)
@@ -33,9 +34,9 @@
             {
                 <div class="card mt16">
                     <div class="card-head">
-                        <h2 class="card-title">@st.Site.Name</h2>
+                        <h2 class="card-title"><a href="/studies/@st.Study.Id">@st.Study.Title</a></h2>
                         <span class="card-note">
-                            @st.Site.InterventionNote · intervention @st.Site.InterventionDate!.Value.ToString("d MMM yyyy")
+                            @st.SiteName · @SiteClock.ToLocal(st.Study.InterventionUtc).ToString("d MMM yyyy")
                         </span>
                     </div>
                     <table class="data">
@@ -47,24 +48,41 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var r in st.Rows)
+                            @foreach (var m in st.Metrics)
                             {
-                                var pct = r.Before > 0 ? (r.After - r.Before) / r.Before : 0;
-                                var good = IsGood(r.Metric, pct);
                                 <tr>
-                                    <td><strong>@r.Metric</strong></td>
-                                    <td class="num">@r.Before.ToString("N1") <span class="muted small">@r.Unit</span></td>
-                                    <td class="num">@r.After.ToString("N1") <span class="muted small">@r.Unit</span></td>
+                                    <td><strong>@StudyService.Label(m.Metric)</strong></td>
+                                    <td class="num">@m.TreatedBefore.Mean.ToString("N1") <span class="muted small">@m.Unit</span></td>
+                                    <td class="num">@m.TreatedAfter.Mean.ToString("N1") <span class="muted small">@m.Unit</span></td>
                                     <td class="num">
-                                        <span style="font-weight:650;color:@(good ? "#006c10" : "#a52627")">
-                                            @(pct >= 0 ? "+" : "")@pct.ToString("P1")
-                                        </span>
+                                        @if (m.Headline is Estimate e && e.Significant)
+                                        {
+                                            var good = m.LowerIsBetter ? e.Value < 0 : e.Value > 0;
+                                            <span style="font-weight:650;color:@(good ? "#006c10" : "#a52627")">
+                                                @((e.Value >= 0 ? "+" : "") + e.Value.ToString("N1"))
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">—</span>
+                                        }
                                     </td>
-                                    <td class="small muted">@Reading(r.Metric, pct)</td>
+                                    <td class="small muted">
+                                        @(m.Headline is Estimate v && v.Significant
+                                            ? Reading(StudyService.Label(m.Metric), v.Value)
+                                            : "Not distinguishable from normal variation")
+                                    </td>
                                 </tr>
                             }
                         </tbody>
                     </table>
+                    <p class="card-foot">
+                        @if (!st.Study.HasControl)
+                        {
+                            <span class="warn-text">Uncontrolled study. </span>
+                        }
+                        <a href="/studies/@st.Study.Id">Full study, intervals and caveats →</a>
+                    </p>
                 </div>
             }
         }
@@ -158,30 +176,22 @@
 </div>
 
 @code {
-    record Study(Site Site, List<BeforeAfterRow> Rows);
     record CountRow(Site Site, Dictionary<RoadUserClass, long> ByClass, long Total, long ActiveTotal);
 
     string _tab = "ba";
-    List<Study> _studies = new();
+    List<StudyResult> _studies = new();
     List<CountRow> _countRows = new();
 
     static string Get(CountRow r, RoadUserClass c) =>
         r.ByClass.TryGetValue(c, out var v) && v > 0 ? v.ToString("N0") : "—";
 
-    static bool IsGood(string metric, double pct) => metric switch
+    static string Reading(string metric, double change) => metric switch
     {
-        "Cyclists" or "Pedestrians" => pct > 0,
-        "Average speed" or "Conflicts" => pct < 0,
-        _ => true
-    };
-
-    static string Reading(string metric, double pct) => metric switch
-    {
-        "Cyclists" => pct > 0 ? "More people cycling after the change" : "Fewer people cycling",
-        "Pedestrians" => pct > 0 ? "More people walking after the change" : "Fewer people walking",
-        "Average speed" => pct < 0 ? "Traffic calmed" : "Traffic sped up",
-        "Conflicts" => pct < 0 ? "Fewer close calls per day" : "More close calls per day",
-        "Motor vehicles" => pct < 0 ? "Some motor traffic rerouted" : "Motor traffic held up",
+        "Cyclists" => change > 0 ? "More people cycling after the change" : "Fewer people cycling",
+        "Pedestrians" => change > 0 ? "More people walking after the change" : "Fewer people walking",
+        "Average vehicle speed" => change < 0 ? "Traffic calmed" : "Traffic sped up",
+        "Conflicts" => change < 0 ? "Fewer close calls per day" : "More close calls per day",
+        "Motor vehicles" => change < 0 ? "Some motor traffic rerouted" : "Motor traffic held up",
         _ => "Overall throughput"
     };
 
@@ -198,8 +208,8 @@
         var sites = await Tenant.ScopeSites(db.Sites)
             .Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync();
 
-        foreach (var s in sites.Where(x => x.InterventionDate is not null))
-            _studies.Add(new Study(s, await Analytics.GetBeforeAfterAsync(s.Id, s.InterventionDate!.Value, now)));
+        foreach (var s in await StudySvc.GetStudiesAsync(cu))
+            _studies.Add(await StudySvc.BuildAsync(s));
 
         foreach (var s in sites)
         {

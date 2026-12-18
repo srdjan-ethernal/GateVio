@@ -416,12 +416,6 @@ namespace Gatevio.Web.Data.Migrations
                     b.Property<int>("CustomerId")
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime?>("InterventionDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("InterventionNote")
-                        .HasColumnType("TEXT");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
@@ -451,6 +445,51 @@ namespace Gatevio.Web.Data.Migrations
                     b.HasIndex("Kind");
 
                     b.ToTable("Sites");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.Study", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ControlRationale")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ControlSiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Intervention")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("InterventionUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("WashoutDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WindowDays")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ControlSiteId");
+
+                    b.HasIndex("SiteId");
+
+                    b.ToTable("Studies");
                 });
 
             modelBuilder.Entity("Gatevio.Web.Data.Subscription", b =>
@@ -621,6 +660,24 @@ namespace Gatevio.Web.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.Study", b =>
+                {
+                    b.HasOne("Gatevio.Web.Data.Site", "ControlSite")
+                        .WithMany()
+                        .HasForeignKey("ControlSiteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Gatevio.Web.Data.Site", "Site")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ControlSite");
+
+                    b.Navigation("Site");
                 });
 
             modelBuilder.Entity("Gatevio.Web.Data.Subscription", b =>

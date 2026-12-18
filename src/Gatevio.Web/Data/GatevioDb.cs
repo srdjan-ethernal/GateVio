@@ -18,6 +18,7 @@ public class GatevioDb : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+    public DbSet<Study> Studies => Set<Study>();
     public DbSet<ValidationRun> ValidationRuns => Set<ValidationRun>();
     public DbSet<ValidationCount> ValidationCounts => Set<ValidationCount>();
     public DbSet<AppUser> Users => Set<AppUser>();
@@ -55,6 +56,16 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Customer).WithMany()
             .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ApiKey>().HasIndex(x => x.Key).IsUnique();
+
+        b.Entity<Study>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+        // Deleting a control site must not delete the studies that cited it —
+        // the study becomes uncontrolled and says so, which is the honest outcome.
+        b.Entity<Study>()
+            .HasOne(x => x.ControlSite).WithMany()
+            .HasForeignKey(x => x.ControlSiteId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<Study>().HasIndex(x => x.SiteId);
 
         b.Entity<ValidationRun>()
             .HasOne(x => x.Site).WithMany()

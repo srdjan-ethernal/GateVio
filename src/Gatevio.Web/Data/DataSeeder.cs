@@ -31,11 +31,102 @@ public static class DataSeeder
         var (sites, sensors) = await SeedReferenceDataAsync(db);
         var rows = await BackfillMeasurementsAsync(db, sites, sensors, logger);
         var runs = await SeedValidationAsync(db, sites, logger);
+        var studies = await SeedStudiesAsync(db, sites, DateTime.UtcNow, logger);
 
         sw.Stop();
         logger.LogInformation(
-            "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs in {Sec:N1}s.",
-            sites.Count, rows, runs, sw.Elapsed.TotalSeconds);
+            "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs, "
+          + "{Studies} studies in {Sec:N1}s.",
+            sites.Count, rows, runs, studies, sw.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>
+    /// An intervention the simulator applies to a street, together with the study
+    /// that evaluates it.
+    ///
+    /// One definition serves both, so the effect written into the measurements and
+    /// the study that goes looking for it cannot drift apart. The modifiers are the
+    /// simulator's private truth; the study has to recover them from the data like
+    /// any other analysis, and the control site is what makes that recovery honest.
+    /// </summary>
+    record InterventionSpec(
+        string SiteName, string Title, string Intervention, int DaysAgo,
+        string? ControlSiteName, string ControlRationale,
+        double CarMod, double BikeMod, double PedMod, double SpeedMod, double ConflictMod);
+
+    static readonly InterventionSpec[] Interventions =
+    [
+        new("Main St & 3rd Ave",
+            "Protected bike lane and leading pedestrian interval",
+            "A kerb-protected bike lane in both directions, and a 7-second head start "
+          + "for people walking before the parallel green.",
+            DaysAgo: 18,
+            ControlSiteName: "Chestnut St & 2nd Ave",
+            ControlRationale: "Same city, same junction type and the same 48 km/h limit, two "
+          + "blocks away and untreated. It lived through the same weather, the same school "
+          + "term and the same city-wide demand, so what it did over these weeks is the best "
+          + "available estimate of what Main St would have done without the work.",
+            CarMod: 0.88, BikeMod: 1.72, PedMod: 1.21, SpeedMod: 0.91, ConflictMod: 0.63),
+
+        new("Oak St Corridor",
+            "Four-to-three lane road diet",
+            "Four general traffic lanes reduced to one each way plus a centre turn lane.",
+            DaysAgo: 21,
+            // Deliberately uncontrolled: Riverton has no untreated corridor, and
+            // borrowing an intersection — or another customer's site — would be worse
+            // than admitting the gap. The study reports this rather than hiding it.
+            ControlSiteName: null,
+            ControlRationale: "",
+            CarMod: 0.93, BikeMod: 1.35, PedMod: 1.10, SpeedMod: 0.84, ConflictMod: 0.71)
+    ];
+
+    static readonly Dictionary<string, InterventionSpec> InterventionBySite =
+        Interventions.ToDictionary(x => x.SiteName);
+
+    /// <summary>
+    /// The intervention modifiers in force at a site for live buckets.
+    ///
+    /// Every seeded intervention is dated in the past, so anything the live feed
+    /// writes is by definition after it — there is no date to test. A site with
+    /// no intervention gets ones, which change nothing.
+    /// </summary>
+    public static (double Car, double Bike, double Ped, double Speed) LiveInterventionMods(string siteName) =>
+        InterventionBySite.TryGetValue(siteName, out var s)
+            ? (s.CarMod, s.BikeMod, s.PedMod, s.SpeedMod)
+            : (1.0, 1.0, 1.0, 1.0);
+
+    /// <summary>Creates the study records that evaluate the seeded interventions.</summary>
+    static async Task<int> SeedStudiesAsync(GatevioDb db, List<Site> sites, DateTime now, ILogger logger)
+    {
+        var byName = sites.ToDictionary(s => s.Name);
+        var created = 0;
+
+        foreach (var spec in Interventions)
+        {
+            if (!byName.TryGetValue(spec.SiteName, out var site)) continue;
+
+            int? controlId = spec.ControlSiteName is not null
+                             && byName.TryGetValue(spec.ControlSiteName, out var ctrl)
+                ? ctrl.Id : null;
+
+            db.Studies.Add(new Study
+            {
+                SiteId = site.Id,
+                Title = spec.Title,
+                Intervention = spec.Intervention,
+                InterventionUtc = now.AddDays(-spec.DaysAgo),
+                WashoutDays = 3,
+                WindowDays = 14,
+                ControlSiteId = controlId,
+                ControlRationale = controlId is null ? "" : spec.ControlRationale,
+                CreatedUtc = now.AddDays(-spec.DaysAgo + 1)
+            });
+            created++;
+        }
+
+        await db.SaveChangesAsync();
+        logger.LogInformation("Gatevio: seeded {Count} before/after studies.", created);
+        return created;
     }
 
     /// <summary>
@@ -70,8 +161,9 @@ public static class DataSeeder
             [RoadUserClass.Scooter]    = (-0.047, 0.155)
         };
 
-        // How many runs each site gets, by position in the seeded list.
-        int[] runsPerSite = [5, 4, 3, 2, 0, 3, 0, 1, 2, 0];
+        // How many runs each site gets, by position in the seeded list. A control
+        // site is validated too — a comparison is only as good as both of its halves.
+        int[] runsPerSite = [5, 4, 3, 3, 2, 0, 3, 0, 1, 2, 0];
 
         var observers = new[]
         {
@@ -312,17 +404,23 @@ public static class DataSeeder
         {
             new() { Customer = riverton, Name = "Main St & 3rd Ave", Kind = SiteKind.Intersection,
                     Address = "Main St & 3rd Ave", City = "Riverton", Latitude = 44.9429, Longitude = -123.0351,
-                    SpeedLimitKph = 48, CommissionedOn = now.AddMonths(-13),
-                    InterventionDate = now.AddDays(-18), InterventionNote = "Protected bike lane + leading pedestrian interval" },
+                    SpeedLimitKph = 48, CommissionedOn = now.AddMonths(-13) },
 
             new() { Customer = riverton, Name = "Oak St Corridor", Kind = SiteKind.Corridor,
                     Address = "Oak St between 1st and 9th", City = "Riverton", Latitude = 44.9391, Longitude = -123.0412,
-                    SpeedLimitKph = 56, CommissionedOn = now.AddMonths(-12),
-                    InterventionDate = now.AddDays(-21), InterventionNote = "Four-to-three lane road diet" },
+                    SpeedLimitKph = 56, CommissionedOn = now.AddMonths(-12) },
 
             new() { Customer = riverton, Name = "Riverside Greenway Trail", Kind = SiteKind.Trail,
                     Address = "Riverside Greenway at Mill Creek", City = "Riverton", Latitude = 44.9460, Longitude = -123.0288,
                     CommissionedOn = now.AddMonths(-10) },
+
+            // Untreated, and comparable to Main St by design: same city, same
+            // site kind, same speed limit. It exists so the Main St study has a
+            // control that belongs to the same customer — a control drawn from
+            // another customer's estate would leak that customer's site name.
+            new() { Customer = riverton, Name = "Chestnut St & 2nd Ave", Kind = SiteKind.Intersection,
+                    Address = "Chestnut St & 2nd Ave", City = "Riverton", Latitude = 44.9405, Longitude = -123.0469,
+                    SpeedLimitKph = 48, CommissionedOn = now.AddMonths(-13) },
 
             new() { Customer = marion, Name = "SR-22 @ Cordon Rd", Kind = SiteKind.Intersection,
                     Address = "SR-22 & Cordon Rd NE", City = "Salem", Latitude = 44.9318, Longitude = -122.9465,
@@ -490,6 +588,7 @@ public static class DataSeeder
             for (int i = 0; i < approachWeight.Length; i++) approachWeight[i] /= weightSum;
 
             bool officeProfile = site.Name.Contains("Center", StringComparison.OrdinalIgnoreCase);
+            var intervention = InterventionBySite.GetValueOrDefault(site.Name);
 
             for (var t = startUtc; t < endUtc; t = t.AddMinutes(15))
             {
@@ -502,11 +601,13 @@ public static class DataSeeder
                 double noise = 0.86 + rng.NextDouble() * 0.28;
                 double demand = hourFactor * noise;
 
-                // Before/after intervention effects.
+                // Before/after intervention effects, from the same specification the
+                // studies are built from.
                 double carMod = 1.0, bikeMod = 1.0, pedMod = 1.0, speedMod = 1.0;
-                if (site.InterventionDate is { } iv && t >= iv)
+                if (intervention is { } spec && t >= endUtc.AddDays(-spec.DaysAgo))
                 {
-                    carMod = 0.88; bikeMod = 1.72; pedMod = 1.21; speedMod = 0.91;
+                    carMod = spec.CarMod; bikeMod = spec.BikeMod;
+                    pedMod = spec.PedMod; speedMod = spec.SpeedMod;
                 }
 
                 double quarterVolume = peak * demand / 4.0;
@@ -593,7 +694,8 @@ public static class DataSeeder
                 if (site.Kind is SiteKind.Intersection or SiteKind.Corridor or SiteKind.WorkZone)
                 {
                     double rate = 0.0022 * demand * (night ? 1.9 : 1.0) * (wet ? 1.45 : 1.0);
-                    if (site.InterventionDate is { } iv2 && t >= iv2) rate *= 0.63;  // the intervention works
+                    if (intervention is { } sp2 && t >= endUtc.AddDays(-sp2.DaysAgo))
+                        rate *= sp2.ConflictMod;   // the intervention works
                     if (rng.NextDouble() < rate)
                     {
                         WriteSafetyEvent(safety, site, t, night, wet, rng);

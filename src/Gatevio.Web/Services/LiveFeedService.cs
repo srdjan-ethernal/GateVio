@@ -115,9 +115,7 @@ public class LiveFeedService : BackgroundService
         double demand = TrafficModel.HourFactor(local) * (0.86 + rng.NextDouble() * 0.28);
         double quarterVolume = TrafficModel.PeakHourVolume(site.Kind) * demand / 4.0;
 
-        double carMod = 1.0, bikeMod = 1.0, pedMod = 1.0, speedMod = 1.0;
-        if (site.InterventionDate is { } iv && bucketUtc >= iv)
-        { carMod = 0.88; bikeMod = 1.72; pedMod = 1.21; speedMod = 0.91; }
+        var (carMod, bikeMod, pedMod, speedMod) = DataSeeder.LiveInterventionMods(site.Name);
 
         var sensorIds = site.Sensors.Select(x => x.Id).ToList();
         if (sensorIds.Count == 0) return;

@@ -1,5 +1,6 @@
 @page "/sites"
 @inject AnalyticsService Analytics
+@inject StudyService StudySvc
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
 
@@ -40,9 +41,14 @@
                     <tr>
                         <td>
                             <a href="/sites/@s.Site.Id"><strong>@s.Site.Name</strong></a>
-                            @if (s.Site.InterventionDate is not null)
+                            @if (_studyBySite.TryGetValue(s.Site.Id, out var study))
                             {
-                                <span class="badge mute" style="margin-left:6px" title="@s.Site.InterventionNote">before/after</span>
+                                <span class="badge mute" style="margin-left:6px" title="@study.Intervention">before/after</span>
+                            }
+                            else if (_controlSites.Contains(s.Site.Id))
+                            {
+                                <span class="badge mute" style="margin-left:6px"
+                                      title="Untreated comparison site for a before/after study">control</span>
                             }
                         </td>
                         <td><span class="chip">@Palette.Label(s.Site.Kind)</span></td>
@@ -93,6 +99,8 @@
 
     List<Row> _rows = new();
     SiteKind? _kindFilter;
+    Dictionary<int, Study> _studyBySite = new();
+    HashSet<int> _controlSites = new();
 
     IEnumerable<Row> Filtered => _kindFilter is null ? _rows : _rows.Where(r => r.Site.Kind == _kindFilter);
 
@@ -111,6 +119,11 @@
         var sites = await Tenant.ScopeSites(db.Sites)
             .Include(s => s.Customer).Include(s => s.Sensors)
             .OrderBy(s => s.Customer!.Name).ThenBy(s => s.Name).ToListAsync();
+
+        var studies = await StudySvc.GetStudiesAsync(cu);
+        _studyBySite = studies.GroupBy(s => s.SiteId).ToDictionary(g => g.Key, g => g.First());
+        _controlSites = studies.Where(s => s.ControlSiteId is not null)
+            .Select(s => s.ControlSiteId!.Value).ToHashSet();
 
         var volumes = (await Analytics.GetSiteVolumesAsync(from30, dayEnd, cu))
             .ToDictionary(v => v.SiteId, v => v.Total);
