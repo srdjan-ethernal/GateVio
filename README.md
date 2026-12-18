@@ -35,6 +35,35 @@ first thing anyone touching the model reads.
 | Audience measurement | Out-of-home media owners | Commercial, per screen |
 | Parking analytics | Property owners, operators | Commercial, per lot |
 
+## Published accuracy
+
+Every vendor in this market quotes an accuracy figure. Almost none states the
+method, the sample size or the error band, and no independent head-to-head
+benchmark exists — so a buyer comparing two systems is comparing two
+self-reported numbers. Gatevio treats that as the product's defensible
+difference rather than a disclosure problem.
+
+A **validation run** is a window at one site for which an independent human
+count exists. Each run records who produced the ground truth, by what method
+(manual video review, field observer, or a parallel instrument), and the
+hand-counted total per road-user class next to what Gatevio reported.
+
+From those runs the platform publishes, per site and per class: signed bias,
+mean absolute error, and a 95% band of 1.96 standard deviations of the per-run
+relative error. Three rules keep the figures honest:
+
+- A class with fewer than three runs gets **no band at all**, not an estimated
+  one. The UI prints "too few runs"; the API returns `band95: null`.
+- A class the observer never saw is **excluded**, not scored as a perfect match.
+- A mixed-class total only carries a band when classes that have one cover at
+  least 80% of its volume, and the band is their volume-weighted mean — not a
+  sum in quadrature, which would assume errors at one site are independent of
+  each other when they share weather, light and occlusion.
+
+`/accuracy` shows this for the signed-in customer's sites, including the ones
+with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
+evidence to API customers, so a figure they pull can be checked.
+
 ## Repository layout
 
 ```
@@ -105,8 +134,8 @@ curl -H "X-Api-Key: gv_live_..." \
 ```
 
 Dates are local calendar days at the site, so a window never returns a partial day at
-either end. Endpoints: `/v1/sites`, `/counts`, `/classes`, `/turning-movements`, `/safety`,
-`/occupancy`, `/audience`, `/health`.
+either end. Endpoints: `/v1/sites`, `/counts`, `/classes`, `/accuracy`,
+`/turning-movements`, `/safety`, `/occupancy`, `/audience`, `/health`.
 
 ## Status
 

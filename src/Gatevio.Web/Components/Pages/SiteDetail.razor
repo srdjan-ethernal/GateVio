@@ -1,5 +1,6 @@
 @page "/sites/{Id:int}"
 @inject AnalyticsService Analytics
+@inject AccuracyService Acc
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
 
@@ -48,8 +49,23 @@ else
         <div class="grid g4">
             <div class="tile">
                 <div class="tile-label">Volume · @_days d</div>
-                <div class="tile-value">@_total.ToString("N0")</div>
-                <div class="tile-foot">@((_total / Math.Max(1, _days)).ToString("N0")) per day</div>
+                <div class="tile-value">
+                    @_total.ToString("N0")@if (_band is double b)
+                    {
+                        <span class="tile-unit"> ±@b.ToString("P1")</span>
+                    }
+                </div>
+                <div class="tile-foot">
+                    @((_total / Math.Max(1, _days)).ToString("N0")) per day ·
+                    @if (_band is not null)
+                    {
+                        <a href="/accuracy">@_acc.Runs validation run@(_acc.Runs == 1 ? "" : "s")</a>
+                    }
+                    else
+                    {
+                        <a href="/accuracy" class="warn-text">not validated</a>
+                    }
+                </div>
             </div>
             <div class="tile">
                 <div class="tile-label">Busiest hour</div>
@@ -231,6 +247,8 @@ else
     long _total;
     int _peakHour;
     double _avgSpeed;
+    SiteAccuracy _acc = new(0, "", 0, null, new());
+    double? _band;
 
     List<(string, double)> _daily = new();
     List<(string, double)> _occupancy = new();
@@ -272,6 +290,11 @@ else
 
         var mix = await Analytics.GetClassMixAsync(Id, from, now);
         _classItems = mix.Select(m => (Palette.Label(m.Cls), (double)m.Count, (string?)Palette.For(m.Cls))).ToList();
+
+        // The band on the headline volume comes from this site's own validation
+        // runs, weighted by the class mix just loaded — never from a fleet average.
+        _acc = await Acc.GetSiteAccuracyAsync(Id);
+        _band = AccuracyService.WeightedBand(_acc, mix.Select(m => (m.Cls, m.Count)));
 
         var hours = await Analytics.GetHourlyProfileAsync(Id, from, now);
         var hMax = Math.Max(1, hours.Max(x => x.AvgPerDay));

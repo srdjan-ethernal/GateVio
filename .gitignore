@@ -17,3 +17,7 @@ Thumbs.db
 
 # Local machine launch config (not part of the project)
 .claude/
+
+# Market research working notes — this repository is public
+research_notes/
+reports/

@@ -256,6 +256,70 @@ public class ReportRun
     public string Summary { get; set; } = "";
 }
 
+// --- validation ------------------------------------------------------------
+
+/// <summary>How the ground truth for a validation run was produced.</summary>
+public enum GroundTruthMethod
+{
+    /// <summary>A person watched the recorded video and counted by hand.</summary>
+    ManualVideoReview,
+    /// <summary>A person stood at the site and counted.</summary>
+    FieldObserver,
+    /// <summary>A second, independent instrument counted the same period.</summary>
+    ParallelInstrument
+}
+
+/// <summary>
+/// A window at one site for which an independent, human-produced count exists,
+/// so that what Gatevio measured can be checked against it.
+///
+/// This is the point of the whole validation feature: every accuracy figure the
+/// product shows must be traceable to one of these, and a site with none of them
+/// is reported as unvalidated rather than given a borrowed number.
+/// </summary>
+public class ValidationRun
+{
+    public int Id { get; set; }
+    public int SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public DateTime FromUtc { get; set; }
+    public DateTime ToUtc { get; set; }
+
+    public GroundTruthMethod Method { get; set; }
+    /// <summary>Who produced the ground truth. Named so a buyer can ask them.</summary>
+    public string Observer { get; set; } = "";
+    public string Note { get; set; } = "";
+    public DateTime CreatedUtc { get; set; }
+
+    public List<ValidationCount> Counts { get; set; } = new();
+
+    public double DurationHours => (ToUtc - FromUtc).TotalHours;
+}
+
+/// <summary>Ground truth and measured total for one road-user class over one run.</summary>
+public class ValidationCount
+{
+    public long Id { get; set; }
+    public int ValidationRunId { get; set; }
+    public ValidationRun? Run { get; set; }
+
+    public RoadUserClass Class { get; set; }
+    /// <summary>What the independent count found.</summary>
+    public int GroundTruth { get; set; }
+    /// <summary>What Gatevio reported for the same window and class.</summary>
+    public int Measured { get; set; }
+
+    /// <summary>
+    /// Signed relative error. Positive means Gatevio counted more than the
+    /// observer did. Undefined when the observer counted nothing — a class that
+    /// never appeared cannot say anything about accuracy, so it is excluded
+    /// rather than scored as perfect.
+    /// </summary>
+    public double? RelativeError =>
+        GroundTruth > 0 ? (Measured - GroundTruth) / (double)GroundTruth : null;
+}
+
 // --- access ----------------------------------------------------------------
 
 public enum UserRole

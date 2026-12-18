@@ -18,6 +18,8 @@ public class GatevioDb : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+    public DbSet<ValidationRun> ValidationRuns => Set<ValidationRun>();
+    public DbSet<ValidationCount> ValidationCounts => Set<ValidationCount>();
     public DbSet<AppUser> Users => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -53,6 +55,17 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Customer).WithMany()
             .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ApiKey>().HasIndex(x => x.Key).IsUnique();
+
+        b.Entity<ValidationRun>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ValidationRun>().HasIndex(x => new { x.SiteId, x.FromUtc });
+
+        b.Entity<ValidationCount>()
+            .HasOne(x => x.Run).WithMany(x => x.Counts)
+            .HasForeignKey(x => x.ValidationRunId).OnDelete(DeleteBehavior.Cascade);
+        // One row per class per run: a class cannot be scored twice in one window.
+        b.Entity<ValidationCount>().HasIndex(x => new { x.ValidationRunId, x.Class }).IsUnique();
 
         b.Entity<AppUser>()
             .HasOne(x => x.Customer).WithMany()

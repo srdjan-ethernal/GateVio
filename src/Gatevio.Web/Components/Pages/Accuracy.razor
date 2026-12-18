@@ -1,0 +1,267 @@
+@page "/accuracy"
+@inject AccuracyService Acc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Measurement accuracy</PageTitle>
+<PageHeader Title="Measurement accuracy"
+            Subtitle="What every number on this platform is worth, and how we know" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>Every vendor in this market quotes an accuracy figure. Almost none says how it was
+        measured, on how many hours, or with what error band.</strong> This page is the answer to
+        that question for your sites specifically. Where a class has not been validated enough to
+        carry a band, it says so instead of borrowing a number from somewhere else.
+    </div>
+
+    @if (_loading)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Sites with validation</div>
+                <div class="tile-value">@_validated<span class="tile-unit"> / @_sites.Count</span></div>
+                <div class="tile-foot">
+                    @if (_validated < _sites.Count)
+                    {
+                        <span>@(_sites.Count - _validated) not yet validated</span>
+                    }
+                    else
+                    {
+                        <span>Whole estate covered</span>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Validation runs</div>
+                <div class="tile-value">@_runs.Count</div>
+                <div class="tile-foot">@_hours.ToString("N0") hours of independent counting</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Road users hand-counted</div>
+                <div class="tile-value">@_groundTruth.ToString("N0")</div>
+                <div class="tile-foot">Counted by a person, not by us</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Classes with a published band</div>
+                <div class="tile-value">@_fleet.Count(c => c.Sufficient)<span class="tile-unit"> / @_fleet.Count</span></div>
+                <div class="tile-foot">@AccuracyService.MinRunsForInterval+ runs required</div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Accuracy by road-user class</h2>
+                <span class="card-note">Pooled across @Tenant.ScopeLabel</span>
+            </div>
+
+            @if (_fleet.Count == 0)
+            {
+                <div class="viz-empty">
+                    No validation runs yet. Until there are, this platform publishes no accuracy figure.
+                </div>
+            }
+            else
+            {
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Class</th>
+                            <th class="num">Runs</th>
+                            <th class="num">Hand-counted</th>
+                            <th class="num">Bias</th>
+                            <th class="num">Mean abs. error</th>
+                            <th class="num">95% band</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in _fleet.OrderBy(x => x.Mape))
+                        {
+                            <tr>
+                                <td>
+                                    <span class="cls-dot" style="background:@Palette.For(c.Cls)"></span>
+                                    <strong>@Palette.Label(c.Cls)</strong>
+                                </td>
+                                <td class="num">@c.Runs</td>
+                                <td class="num muted">@c.GroundTruthTotal.ToString("N0")</td>
+                                <td class="num">@FormatSigned(c.Bias)</td>
+                                <td class="num">@c.Mape.ToString("P1")</td>
+                                <td class="num">
+                                    @if (c.Ci95 is double band)
+                                    {
+                                        <strong>±@band.ToString("P1")</strong>
+                                    }
+                                    else
+                                    {
+                                        <span class="warn-text">too few runs</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+
+                <p class="card-foot">
+                    <strong>Bias</strong> is signed: a positive figure means we counted more than the
+                    observer did. <strong>Mean absolute error</strong> ignores direction. The
+                    <strong>band</strong> is 1.96 standard deviations of the per-run error — the range
+                    a single reported figure should be read within, not a guarantee.
+                </p>
+            }
+        </div>
+
+        <div class="grid g-2-1 mt16">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">Validation status by site</h2>
+                    <span class="card-note">An unvalidated site is marked, not hidden</span>
+                </div>
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Site</th><th class="num">Runs</th><th>Last validated</th><th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in _sites.OrderByDescending(x => x.Runs).ThenBy(x => x.SiteName))
+                        {
+                            <tr>
+                                <td><a href="/sites/@s.SiteId"><strong>@s.SiteName</strong></a></td>
+                                <td class="num">@s.Runs</td>
+                                <td class="muted">
+                                    @(s.LastValidatedUtc is DateTime t ? SiteClock.ToLocal(t).ToString("d MMM yyyy") : "—")
+                                </td>
+                                <td>@StatusBadge(s)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title">How a count is produced</h2>
+                </div>
+                <div class="method">
+                    <p>
+                        A sensor classifies each road user on the device, in the moment, and writes a
+                        15-minute bucket per class and approach. Nothing leaves the unit but counts:
+                        no image, no plate, no face.
+                    </p>
+                    <p>
+                        Multi-frame temporal fusion means a road user is only counted once it has been
+                        tracked across consecutive frames, which is what keeps a stationary queue from
+                        being counted repeatedly and a cyclist weaving between cars from being lost.
+                    </p>
+                    <p>
+                        When backhaul fails the unit keeps counting and buffers up to 72 hours. Those
+                        buckets are written when it reconnects, with their original timestamps — a gap
+                        in connectivity is not a gap in the data, and the Sensor fleet page shows which
+                        units are currently draining a buffer.
+                    </p>
+                    <h3>What the figures do not claim</h3>
+                    <p>
+                        An accuracy band applies to the site and class it was measured at. Accuracy
+                        degrades at low volumes for every vision system, so a band derived from a busy
+                        morning peak should not be read onto an overnight hour. Where we have not
+                        measured, this platform says so.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Validation log</h2>
+                <span class="card-note">Every run behind the figures above</span>
+            </div>
+            @if (_runs.Count == 0)
+            {
+                <div class="viz-empty">No validation runs recorded.</div>
+            }
+            else
+            {
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Window</th><th>Site</th><th>Method</th><th>Observer</th>
+                            <th class="num">Classes</th><th class="num">Hand-counted</th>
+                            <th class="num">Worst class error</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in _runs)
+                        {
+                            <tr>
+                                <td>
+                                    @SiteClock.ToLocal(r.FromUtc).ToString("d MMM yyyy")
+                                    <span class="muted"> · @((r.ToUtc - r.FromUtc).TotalHours.ToString("0")) h</span>
+                                </td>
+                                <td><a href="/sites/@r.SiteId">@r.SiteName</a></td>
+                                <td><span class="chip">@MethodLabel(r.Method)</span></td>
+                                <td class="muted">@r.Observer</td>
+                                <td class="num">@r.Classes</td>
+                                <td class="num muted">@r.GroundTruthTotal.ToString("N0")</td>
+                                <td class="num">
+                                    @(r.WorstError is double w ? w.ToString("P1") : "—")
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    bool _loading = true;
+    List<SiteAccuracy> _sites = new();
+    List<ClassAccuracy> _fleet = new();
+    List<ValidationRunRow> _runs = new();
+    int _validated;
+    double _hours;
+    long _groundTruth;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        var cu = Tenant.CustomerId;
+
+        _sites = await Acc.GetFleetAccuracyAsync(cu);
+        _fleet = await Acc.GetFleetClassAccuracyAsync(cu);
+        _runs  = await Acc.GetRunsAsync(cu);
+
+        _validated   = _sites.Count(s => s.IsValidated);
+        _hours       = _runs.Sum(r => (r.ToUtc - r.FromUtc).TotalHours);
+        _groundTruth = _runs.Sum(r => r.GroundTruthTotal);
+        _loading = false;
+    }
+
+    static string FormatSigned(double v) => (v >= 0 ? "+" : "") + v.ToString("P1");
+
+    static string MethodLabel(GroundTruthMethod m) => m switch
+    {
+        GroundTruthMethod.ManualVideoReview => "Manual video review",
+        GroundTruthMethod.FieldObserver => "Field observer",
+        GroundTruthMethod.ParallelInstrument => "Parallel instrument",
+        _ => m.ToString()
+    };
+
+    static RenderFragment StatusBadge(SiteAccuracy s) => builder =>
+    {
+        var (cls, text) = s.Runs switch
+        {
+            0 => ("badge-warn", "Not validated"),
+            < AccuracyService.MinRunsForInterval => ("badge-part", "Partial — no band"),
+            _ => ("badge-ok", "Validated")
+        };
+        builder.OpenElement(0, "span");
+        builder.AddAttribute(1, "class", $"vbadge {cls}");
+        builder.AddContent(2, text);
+        builder.CloseElement();
+    };
+}

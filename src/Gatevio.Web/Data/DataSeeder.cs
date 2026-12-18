@@ -30,10 +30,136 @@ public static class DataSeeder
 
         var (sites, sensors) = await SeedReferenceDataAsync(db);
         var rows = await BackfillMeasurementsAsync(db, sites, sensors, logger);
+        var runs = await SeedValidationAsync(db, sites, logger);
 
         sw.Stop();
-        logger.LogInformation("Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows in {Sec:N1}s.",
-            sites.Count, rows, sw.Elapsed.TotalSeconds);
+        logger.LogInformation(
+            "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs in {Sec:N1}s.",
+            sites.Count, rows, runs, sw.Elapsed.TotalSeconds);
+    }
+
+    /// <summary>
+    /// Creates the validation history: windows at a site for which an independent
+    /// human count exists.
+    ///
+    /// The ground truth is derived FROM the measurements already in the database,
+    /// not invented alongside them. If the two were generated independently the
+    /// accuracy page would contradict the counts page, and the first customer to
+    /// add up a column would find it.
+    ///
+    /// Coverage is deliberately uneven, because that is what a real estate looks
+    /// like and because the product's whole claim is that it reports the gaps:
+    /// some sites are well validated, one has too few runs to carry a confidence
+    /// interval, and several have none at all.
+    /// </summary>
+    static async Task<int> SeedValidationAsync(GatevioDb db, List<Site> sites, ILogger logger)
+    {
+        var rng = new Random(20261218);
+
+        // Signed bias and spread of the relative error, per class. Cars are easy;
+        // pedestrians, cyclists and scooters are where every vision system in this
+        // market actually loses accuracy, so the demo must not pretend otherwise.
+        var profile = new Dictionary<RoadUserClass, (double Bias, double Sd)>
+        {
+            [RoadUserClass.Car]        = (-0.004, 0.018),
+            [RoadUserClass.Truck]      = (-0.013, 0.041),
+            [RoadUserClass.Bus]        = ( 0.006, 0.034),
+            [RoadUserClass.Motorcycle] = (-0.024, 0.070),
+            [RoadUserClass.Bicycle]    = (-0.032, 0.094),
+            [RoadUserClass.Pedestrian] = ( 0.019, 0.083),
+            [RoadUserClass.Scooter]    = (-0.047, 0.155)
+        };
+
+        // How many runs each site gets, by position in the seeded list.
+        int[] runsPerSite = [5, 4, 3, 2, 0, 3, 0, 1, 2, 0];
+
+        var observers = new[]
+        {
+            ("M. Ilić", GroundTruthMethod.ManualVideoReview),
+            ("Transport Survey Associates", GroundTruthMethod.FieldObserver),
+            ("J. Novak", GroundTruthMethod.ManualVideoReview),
+            ("Cordon Counts Ltd", GroundTruthMethod.ParallelInstrument),
+            ("A. Petrović", GroundTruthMethod.ManualVideoReview)
+        };
+
+        var created = 0;
+
+        for (var s = 0; s < sites.Count; s++)
+        {
+            var site = sites[s];
+            var want = s < runsPerSite.Length ? runsPerSite[s] : 0;
+
+            for (var k = 0; k < want; k++)
+            {
+                // A weekday morning peak, four hours, one run a week going back. The
+                // per-site offset keeps every site from being validated on the same
+                // days, and the spacing keeps the oldest run inside HistoryDays —
+                // a run outside the measurement window has nothing to compare against.
+                var dayLocal = SiteClock.TodayLocal.AddDays(-(7 + s % 5) - k * 7);
+                while (dayLocal.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                    dayLocal = dayLocal.AddDays(-1);
+
+                var fromUtc = SiteClock.ToUtc(dayLocal.AddHours(7));
+                var toUtc   = fromUtc.AddHours(4);
+
+                // What Gatevio actually recorded for that window.
+                var measured = await db.CountBuckets.AsNoTracking()
+                    .Where(c => c.SiteId == site.Id && c.BucketStartUtc >= fromUtc && c.BucketStartUtc < toUtc)
+                    .GroupBy(c => c.Class)
+                    .Select(g => new { Cls = g.Key, Total = g.Sum(x => x.Count) })
+                    .ToListAsync();
+
+                if (measured.Count == 0) continue;
+
+                var (observer, method) = observers[(s + k) % observers.Length];
+                var run = new ValidationRun
+                {
+                    SiteId = site.Id,
+                    FromUtc = fromUtc,
+                    ToUtc = toUtc,
+                    Method = method,
+                    Observer = observer,
+                    Note = $"{dayLocal:ddd d MMM} 07:00–11:00 local, {site.Name}.",
+                    CreatedUtc = toUtc.AddDays(2)
+                };
+
+                foreach (var m in measured.Where(m => m.Total > 0))
+                {
+                    if (!profile.TryGetValue(m.Cls, out var p)) continue;
+
+                    // Measured = GroundTruth * (1 + error), so invert to get the
+                    // observer's number from ours.
+                    var err = p.Bias + p.Sd * NextGaussian(rng);
+                    var truth = (int)Math.Round(m.Total / (1 + err));
+                    if (truth <= 0) continue;
+
+                    run.Counts.Add(new ValidationCount
+                    {
+                        Class = m.Cls,
+                        GroundTruth = truth,
+                        Measured = m.Total
+                    });
+                }
+
+                if (run.Counts.Count == 0) continue;
+
+                db.ValidationRuns.Add(run);
+                created++;
+            }
+        }
+
+        await db.SaveChangesAsync();
+        logger.LogInformation("Gatevio: seeded {Runs} validation runs across {Sites} sites.",
+            created, sites.Count(x => runsPerSite.ElementAtOrDefault(sites.IndexOf(x)) > 0));
+        return created;
+    }
+
+    /// <summary>Box–Muller: a standard normal from a uniform generator.</summary>
+    static double NextGaussian(Random rng)
+    {
+        var u1 = 1.0 - rng.NextDouble();
+        var u2 = 1.0 - rng.NextDouble();
+        return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2);
     }
 
     /// <summary>

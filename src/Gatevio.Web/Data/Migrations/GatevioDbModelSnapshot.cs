@@ -518,6 +518,68 @@ namespace Gatevio.Web.Data.Migrations
                     b.ToTable("TurningCounts");
                 });
 
+            modelBuilder.Entity("Gatevio.Web.Data.ValidationCount", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Class")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("GroundTruth")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Measured")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ValidationRunId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ValidationRunId", "Class")
+                        .IsUnique();
+
+                    b.ToTable("ValidationCounts");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.ValidationRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("FromUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Observer")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ToUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiteId", "FromUtc");
+
+                    b.ToTable("ValidationRuns");
+                });
+
             modelBuilder.Entity("Gatevio.Web.Data.ApiKey", b =>
                 {
                     b.HasOne("Gatevio.Web.Data.Customer", "Customer")
@@ -572,6 +634,28 @@ namespace Gatevio.Web.Data.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("Gatevio.Web.Data.ValidationCount", b =>
+                {
+                    b.HasOne("Gatevio.Web.Data.ValidationRun", "Run")
+                        .WithMany("Counts")
+                        .HasForeignKey("ValidationRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Run");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.ValidationRun", b =>
+                {
+                    b.HasOne("Gatevio.Web.Data.Site", "Site")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Site");
+                });
+
             modelBuilder.Entity("Gatevio.Web.Data.Customer", b =>
                 {
                     b.Navigation("Sites");
@@ -582,6 +666,11 @@ namespace Gatevio.Web.Data.Migrations
             modelBuilder.Entity("Gatevio.Web.Data.Site", b =>
                 {
                     b.Navigation("Sensors");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.ValidationRun", b =>
+                {
+                    b.Navigation("Counts");
                 });
 #pragma warning restore 612, 618
         }

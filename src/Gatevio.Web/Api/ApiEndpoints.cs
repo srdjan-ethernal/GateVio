@@ -97,6 +97,50 @@ public static class ApiEndpoints
             });
         });
 
+        // Accuracy travels with the data. A customer pulling counts over the API
+        // can pull the evidence behind them from the same key, which is the point
+        // of publishing a methodology at all — a figure nobody can check is a claim.
+        v1.MapGet("/sites/{id:int}/accuracy", async (
+            int id, HttpContext ctx, IDbContextFactory<GatevioDb> f, AccuracyService accuracy) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            var acc = await accuracy.GetSiteAccuracyAsync(id);
+            var runs = await accuracy.GetRunsAsync(customer.Id, id);
+
+            return Results.Ok(new
+            {
+                siteId = id,
+                validated = acc.IsValidated,
+                validationRuns = acc.Runs,
+                lastValidatedUtc = acc.LastValidatedUtc,
+                minRunsForInterval = AccuracyService.MinRunsForInterval,
+                method = "Independent count over the same window, compared class by class. "
+                       + "The band is 1.96 standard deviations of the per-run relative error. "
+                       + "A class with fewer runs than minRunsForInterval reports a null band "
+                       + "rather than an estimated one.",
+                classes = acc.Classes.Select(c => new
+                {
+                    @class = c.Cls.ToString(),
+                    runs = c.Runs,
+                    groundTruthTotal = c.GroundTruthTotal,
+                    bias = Math.Round(c.Bias, 4),
+                    meanAbsoluteError = Math.Round(c.Mape, 4),
+                    band95 = c.Ci95 is double b ? Math.Round(b, 4) : (double?)null
+                }),
+                runs = runs.Select(r => new
+                {
+                    from = r.FromUtc, to = r.ToUtc,
+                    method = r.Method.ToString(),
+                    observer = r.Observer,
+                    classesScored = r.Classes,
+                    groundTruthTotal = r.GroundTruthTotal
+                })
+            });
+        });
+
         v1.MapGet("/sites/{id:int}/safety", async (
             int id, DateTime? from, DateTime? to,
             HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
@@ -204,6 +248,7 @@ public static class ApiEndpoints
                 "GET /v1/sites",
                 "GET /v1/sites/{id}/counts?from=&to=&granularity=day|bucket",
                 "GET /v1/sites/{id}/classes?from=&to=",
+                "GET /v1/sites/{id}/accuracy",
                 "GET /v1/sites/{id}/safety?from=&to=",
                 "GET /v1/sites/{id}/turning-movements?from=&to=",
                 "GET /v1/sites/{id}/occupancy?from=&to=",
