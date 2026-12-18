@@ -1,0 +1,211 @@
+@page "/cameras/{Id:int}"
+@inject CameraService CameraSvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · @(_a?.Camera.Label ?? "Camera")</PageTitle>
+
+@if (_notFound)
+{
+    <PageHeader Title="Camera not found" Subtitle="No camera with that reference is available to your account" />
+    <div class="content"><div class="card"><div class="viz-empty">Camera not found.</div></div></div>
+}
+else if (_a is null)
+{
+    <div class="content"><div class="viz-empty">Loading…</div></div>
+}
+else
+{
+    var c = _a.Camera;
+    var v = _a.Verdict;
+
+    <PageHeader Title="@c.Label" Subtitle="@c.Location" />
+
+    <div class="content">
+        @if (!v.Usable)
+        {
+            <div class="note privacy mb16">
+                <strong>This camera cannot produce anything we sell.</strong> Registering it is still
+                worth doing: it is now on the record as assessed, with the reason, so nobody pays to
+                find out again.
+            </div>
+        }
+
+        @if (v.CommonBlockers.Count > 0)
+        {
+            <div class="note mb16">
+                <strong>@(v.Usable ? "Limits every output" : "Rules out every output"):</strong>
+                @foreach (var b in v.CommonBlockers)
+                {
+                    <span>&nbsp;@b</span>
+                }
+            </div>
+        }
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Resolution</div>
+                <div class="tile-value">@ResolutionLabel(c)</div>
+                <div class="tile-foot">@c.WidthPx × @c.HeightPx · @c.Codec</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Pixels per metre</div>
+                <div class="tile-value">@c.PixelsPerMetre.ToString("N1")</div>
+                <div class="tile-foot">@c.SceneWidthM.ToString("N0") m of scene across the frame</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Frame rate</div>
+                <div class="tile-value">@c.Fps.ToString("N0")<span class="tile-unit"> fps</span></div>
+                <div class="tile-foot">@CameraAssessment.ViewLabel(c.View) view@(c.IsPtz ? " · pan-tilt-zoom" : "")</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Outputs supported</div>
+                <div class="tile-value">@v.SupportedCount<span class="tile-unit"> / 6</span></div>
+                <div class="tile-foot">
+                    @if (c.SiteId is not null)
+                    {
+                        <a href="/sites/@c.SiteId">feeding @c.Site?.Name</a>
+                    }
+                    else
+                    {
+                        <span>not yet assigned to a site</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What this camera can and cannot measure</h2>
+                <span class="card-note">Operated by @c.Operator</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr><th>Output</th><th>Verdict</th><th>Why</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in v.Outputs)
+                    {
+                        <tr>
+                            <td><strong>@CameraAssessment.Label(o.Output)</strong></td>
+                            <td>
+                                @if (o.Supported)
+                                {
+                                    <span class="vbadge badge-ok">Supported</span>
+                                }
+                                else
+                                {
+                                    <span class="vbadge badge-warn">No</span>
+                                }
+                            </td>
+                            <td class="small muted">
+                                @{
+                                    // The reasons that apply to this output alone. Anything shared
+                                    // with every other output was stated once above.
+                                    var specific = o.Blockers.Except(v.CommonBlockers).ToList();
+                                }
+                                @if (o.Blockers.Count == 0)
+                                {
+                                    <span>Meets every stated threshold.</span>
+                                }
+                                else if (specific.Count == 0)
+                                {
+                                    <span>Ruled out above.</span>
+                                }
+                                else
+                                {
+                                    <ul class="blockers">
+                                        @foreach (var b in specific)
+                                        {
+                                            <li>@b</li>
+                                        }
+                                    </ul>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (v.Qualifiers.Count > 0)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">@(v.Usable ? "Qualifiers on what it does produce" : "Worth knowing anyway")</h2>
+                    <span class="card-note">
+                        @(v.Usable ? "These narrow the result without stopping it" : "What would have to change")
+                    </span>
+                </div>
+                <div class="method">
+                    <ul class="caveats">
+                        @foreach (var q in v.Qualifiers)
+                        {
+                            <li>@q</li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">The thresholds used</h2>
+                <span class="card-note">Published, so you can disagree with a number</span>
+            </div>
+            <div class="method">
+                <p>
+                    <strong>Pixels per metre</strong> is the frame width divided by how much road the
+                    camera has to cover. @CameraAssessment.PpmVolume.ToString("N0") is the floor for
+                    tracking a vehicle, @CameraAssessment.PpmClass.ToString("N0") for telling vehicle
+                    types apart, and @CameraAssessment.PpmActiveModes.ToString("N0") for separating
+                    walking from cycling — a person is about half a metre across, which is why that
+                    last one is the hardest and why most estates fail it.
+                </p>
+                <p>
+                    <strong>Frame rate</strong> floors are @CameraAssessment.FpsVolume.ToString("N0") fps
+                    to follow a road user between frames, @CameraAssessment.FpsSpeed.ToString("N0") fps
+                    before a speed figure means anything, and @CameraAssessment.FpsConflict.ToString("N0") fps
+                    for conflict analysis, where post-encroachment time is measured in tenths of a second.
+                </p>
+                <p>
+                    <strong>Geometry.</strong> A street-level view loses road users behind each other,
+                    and the undercount is worst when the street is busiest. A pan-tilt-zoom camera
+                    cannot hold a counting line at all: when an operator moves it, the geometry every
+                    count rests on is gone and nothing in the feed records that it happened.
+                </p>
+                @if (!string.IsNullOrWhiteSpace(c.Note))
+                {
+                    <h3>Note on this camera</h3>
+                    <p>@c.Note</p>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    AssessedCamera? _a;
+    bool _notFound;
+
+    /// <summary>
+    /// The name the customer's own staff use for the format, not a derived
+    /// figure. "1.9K" is nobody's name for a 1080p camera.
+    /// </summary>
+    static string ResolutionLabel(CameraSource c) => c.HeightPx switch
+    {
+        >= 2160 => "4K",
+        >= 1440 => "1440p",
+        >= 1080 => "1080p",
+        >= 720 => "720p",
+        _ => $"{c.HeightPx}p"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _a = await CameraSvc.GetAsync(Id, Tenant.CustomerId);
+        _notFound = _a is null;
+    }
+}

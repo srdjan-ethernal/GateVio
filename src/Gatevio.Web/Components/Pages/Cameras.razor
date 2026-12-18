@@ -1,0 +1,151 @@
+@page "/cameras"
+@inject CameraService CameraSvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Camera sources</PageTitle>
+<PageHeader Title="Camera sources"
+            Subtitle="Our software on your cameras — and which of them can actually carry it" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>No Gatevio hardware on the street.</strong> We process cameras you already own,
+        which removes the unit, the shipping and the capital from the first year. What it does not
+        remove is the question of whether a given camera is an instrument or just a view: a camera
+        bought so a person could watch a junction is often a poor one for counting it. This page
+        answers that per camera, before anything is signed.
+    </div>
+
+    @if (_loading)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else if (_p.Total == 0)
+    {
+        <div class="card"><div class="viz-empty">No cameras registered.</div></div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Cameras registered</div>
+                <div class="tile-value">@_p.Total</div>
+                <div class="tile-foot">Across @Tenant.ScopeLabel</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Can produce something</div>
+                <div class="tile-value">@_p.Usable<span class="tile-unit"> / @_p.Total</span></div>
+                <div class="tile-foot">@_p.Rejected usable for nothing we sell</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Full analytics</div>
+                <div class="tile-value">@_p.FullAnalytics</div>
+                <div class="tile-foot">Every output, no qualifier on geometry</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Daylight only</div>
+                <div class="tile-value">@_p.NightBlind</div>
+                <div class="tile-foot">@_p.Ptz pan-tilt-zoom, which is worse</div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What this estate can deliver</h2>
+                <span class="card-note">Cameras supporting each output</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr><th>Output</th><th class="num">Cameras</th><th>Coverage</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var (output, count) in _p.SupportedByOutput.OrderByDescending(x => x.Value))
+                    {
+                        <tr>
+                            <td><strong>@CameraAssessment.Label(output)</strong></td>
+                            <td class="num">@count<span class="muted"> / @_p.Total</span></td>
+                            <td>
+                                <div class="hbar-track">
+                                    <div class="hbar-fill"
+                                         style="width:@((100.0 * count / _p.Total).ToString("0.#", Inv))%;background:@Palette.Series[0]"></div>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="card-foot">
+                A camera counted here meets the stated threshold for that output. The thresholds are
+                published rather than tuned, so your own engineers can argue with a number instead of
+                with a verdict.
+            </p>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Cameras</h2>
+                <span class="card-note">Worst cases first — those are the ones that cost money later</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Camera</th><th>Location</th>
+                        <th class="num">Resolution</th><th class="num">px / m</th><th class="num">fps</th>
+                        <th>View</th><th class="num">Outputs</th><th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in _p.Cameras.OrderBy(x => x.Verdict.SupportedCount).ThenBy(x => x.Camera.Label))
+                    {
+                        <tr>
+                            <td>
+                                <a href="/cameras/@a.Camera.Id"><strong>@a.Camera.Label</strong></a>
+                                @if (a.Camera.IsPtz)
+                                {
+                                    <span class="badge mute" style="margin-left:6px">PTZ</span>
+                                }
+                                @if (!a.Camera.NightCapable)
+                                {
+                                    <span class="badge mute" style="margin-left:6px">day only</span>
+                                }
+                            </td>
+                            <td class="muted small">@a.Camera.Location</td>
+                            <td class="num muted small">@a.Camera.WidthPx×@a.Camera.HeightPx</td>
+                            <td class="num">@a.Camera.PixelsPerMetre.ToString("N1")</td>
+                            <td class="num">@a.Camera.Fps.ToString("N0")</td>
+                            <td class="small">@CameraAssessment.ViewLabel(a.Camera.View)</td>
+                            <td class="num"><strong>@a.Verdict.SupportedCount</strong><span class="muted"> / 6</span></td>
+                            <td>
+                                @if (a.Verdict.SupportedCount == 6)
+                                {
+                                    <span class="vbadge badge-ok">Full</span>
+                                }
+                                else if (a.Verdict.Usable)
+                                {
+                                    <span class="vbadge badge-part">Partial</span>
+                                }
+                                else
+                                {
+                                    <span class="vbadge badge-warn">Unusable</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    bool _loading = true;
+    CameraPortfolio _p = new(new(), new());
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _p = await CameraSvc.GetPortfolioAsync(Tenant.CustomerId);
+        _loading = false;
+    }
+}

@@ -64,6 +64,32 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Camera sources
+
+The software-first model: process cameras the customer already owns, so there is
+no unit to manufacture, certify, ship or stock. What that removes in capital it
+gives back in uncertainty about the input — a camera chosen years ago so a person
+could watch a junction is frequently a poor instrument for counting one.
+
+`/cameras` assesses each registered camera against published thresholds and says
+which of six outputs it can carry: volume counts, vehicle classification, walking
+and cycling, speed profile, turning movements, conflict analysis.
+
+The thresholds are stated rather than tuned, so a customer's engineer can dispute
+a number instead of a verdict:
+
+| Factor | Threshold | Why |
+|---|---|---|
+| Pixels per metre | 8 / 16 / 25 | Track a vehicle / separate vehicle types / separate walking from cycling. A person is about half a metre across, which is why the last is hardest. |
+| Frame rate | 8 / 12 / 20 fps | Follow a road user between frames / produce a speed / resolve post-encroachment time, which is measured in tenths of a second. |
+| Geometry | — | A street-level view loses road users behind each other, worst when the street is busiest. A PTZ camera cannot hold a counting line at all. |
+
+Pixels per metre is frame width divided by scene width, so a 1080p camera asked
+to cover 110 m of corridor fails the active-modes threshold that the same camera
+would pass over 28 m. Qualifiers (no night image, uneven coverage across an
+oblique view) narrow a supported output rather than removing it, and are reported
+separately from blockers.
+
 ## Before/after studies
 
 The usual before/after in this market is two totals and a percentage. That number

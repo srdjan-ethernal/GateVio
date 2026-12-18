@@ -18,6 +18,7 @@ public class GatevioDb : DbContext
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+    public DbSet<CameraSource> CameraSources => Set<CameraSource>();
     public DbSet<Study> Studies => Set<Study>();
     public DbSet<ValidationRun> ValidationRuns => Set<ValidationRun>();
     public DbSet<ValidationCount> ValidationCounts => Set<ValidationCount>();
@@ -56,6 +57,16 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Customer).WithMany()
             .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ApiKey>().HasIndex(x => x.Key).IsUnique();
+
+        b.Entity<CameraSource>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        // A camera outlives the site it was feeding: unassigning it must not
+        // delete the registration and the assessment that went with it.
+        b.Entity<CameraSource>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<CameraSource>().HasIndex(x => x.CustomerId);
 
         b.Entity<Study>()
             .HasOne(x => x.Site).WithMany()

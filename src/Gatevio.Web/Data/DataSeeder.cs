@@ -32,12 +32,13 @@ public static class DataSeeder
         var rows = await BackfillMeasurementsAsync(db, sites, sensors, logger);
         var runs = await SeedValidationAsync(db, sites, logger);
         var studies = await SeedStudiesAsync(db, sites, DateTime.UtcNow, logger);
+        var cameras = await SeedCamerasAsync(db, sites, DateTime.UtcNow, logger);
 
         sw.Stop();
         logger.LogInformation(
             "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs, "
-          + "{Studies} studies in {Sec:N1}s.",
-            sites.Count, rows, runs, studies, sw.Elapsed.TotalSeconds);
+          + "{Studies} studies, {Cameras} camera sources in {Sec:N1}s.",
+            sites.Count, rows, runs, studies, cameras, sw.Elapsed.TotalSeconds);
     }
 
     /// <summary>
@@ -94,6 +95,180 @@ public static class DataSeeder
         InterventionBySite.TryGetValue(siteName, out var s)
             ? (s.CarMod, s.BikeMod, s.PedMod, s.SpeedMod)
             : (1.0, 1.0, 1.0, 1.0);
+
+    /// <summary>
+    /// Registers the cameras the customers already own.
+    ///
+    /// The spread is the point. A real municipal estate is not a fleet of
+    /// instruments, it is twenty years of procurement: a few recent fixed
+    /// cameras that are genuinely good, a layer of 1080p domes bought to watch
+    /// rather than to count, PTZ units an operator swings around all day, and
+    /// analogue survivors behind an encoder. A demo in which every camera works
+    /// would be the one claim this product cannot afford to make.
+    /// </summary>
+    static async Task<int> SeedCamerasAsync(GatevioDb db, List<Site> sites, DateTime now, ILogger logger)
+    {
+        var byName = sites.ToDictionary(s => s.Name);
+        int? SiteId(string name) => byName.TryGetValue(name, out var s) ? s.Id : null;
+
+        var customers = await db.Customers.ToDictionaryAsync(c => c.Name);
+        int Cust(string name) => customers[name].Id;
+
+        var riverton = Cust("City of Riverton");
+        var marion = Cust("Marion County Public Works");
+        var puget = Cust("Puget Metro MPO");
+
+        var cams = new List<CameraSource>
+        {
+            // --- Riverton: the good ones, already feeding sites ---------------
+            new() { CustomerId = riverton, SiteId = SiteId("Main St & 3rd Ave"),
+                    Label = "RVT-TC-004", Location = "Main St & 3rd Ave, mast arm NE",
+                    Operator = "Riverton Traffic Operations",
+                    WidthPx = 3840, HeightPx = 2160, Fps = 25, Codec = "H.265",
+                    SceneWidthM = 32, View = CameraView.Overhead, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "Replaced 2025 under the signals renewal programme.",
+                    RegisteredUtc = now.AddMonths(-6) },
+
+            new() { CustomerId = riverton, SiteId = SiteId("Oak St Corridor"),
+                    Label = "RVT-TC-011", Location = "Oak St at 5th, pole-mounted",
+                    Operator = "Riverton Traffic Operations",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 25, Codec = "H.264",
+                    SceneWidthM = 28, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "", RegisteredUtc = now.AddMonths(-6) },
+
+            new() { CustomerId = riverton, SiteId = SiteId("Chestnut St & 2nd Ave"),
+                    Label = "RVT-TC-012", Location = "Chestnut St & 2nd Ave, mast arm W",
+                    Operator = "Riverton Traffic Operations",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 25, Codec = "H.264",
+                    SceneWidthM = 30, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "Control site for the Main St study.", RegisteredUtc = now.AddMonths(-6) },
+
+            // --- Riverton: usable, with real limits ---------------------------
+            new() { CustomerId = riverton,
+                    Label = "RVT-CCTV-221", Location = "Riverside Dr corridor overview",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 25, Codec = "H.264",
+                    SceneWidthM = 110, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "Wide corridor overview — covers a lot of road with the same pixels.",
+                    RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-CCTV-104", Location = "Market Square, north side",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 30, Codec = "H.264",
+                    SceneWidthM = 14, View = CameraView.StreetLevel, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "Square-level camera. Plenty of pixels, wrong angle.",
+                    RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-CCTV-087", Location = "Mill Creek bridge approach",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 1280, HeightPx = 720, Fps = 15, Codec = "H.264",
+                    SceneWidthM = 24, View = CameraView.Oblique, IsPtz = false, NightCapable = false,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "Unlit approach; nothing usable after dusk.",
+                    RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-LEG-019", Location = "Depot St, analogue behind encoder",
+                    Operator = "Riverton Facilities",
+                    WidthPx = 704, HeightPx = 576, Fps = 12, Codec = "MJPEG",
+                    SceneWidthM = 26, View = CameraView.Oblique, IsPtz = false, NightCapable = false,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "2009 analogue camera on a video encoder.",
+                    RegisteredUtc = now.AddMonths(-2) },
+
+            // --- Riverton: not usable -----------------------------------------
+            new() { CustomerId = riverton,
+                    Label = "RVT-PTZ-033", Location = "Civic Centre dome",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 25, Codec = "H.264",
+                    SceneWidthM = 35, View = CameraView.Oblique, IsPtz = true, NightCapable = true,
+                    Status = CameraSourceStatus.Rejected,
+                    Note = "Operators move this one throughout the day.",
+                    RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-PTZ-041", Location = "Station forecourt dome",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 2560, HeightPx = 1440, Fps = 25, Codec = "H.265",
+                    SceneWidthM = 30, View = CameraView.Oblique, IsPtz = true, NightCapable = true,
+                    Status = CameraSourceStatus.Rejected,
+                    Note = "Good sensor, wrong mount.", RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-WEB-002", Location = "City web camera, river view",
+                    Operator = "Riverton Communications",
+                    WidthPx = 1280, HeightPx = 720, Fps = 5, Codec = "MJPEG",
+                    SceneWidthM = 180, View = CameraView.Oblique, IsPtz = false, NightCapable = false,
+                    Status = CameraSourceStatus.Rejected,
+                    Note = "Public-facing scenic camera.", RegisteredUtc = now.AddMonths(-2) },
+
+            new() { CustomerId = riverton,
+                    Label = "RVT-CCTV-158", Location = "Alder St parade, shopfront height",
+                    Operator = "Riverton Public Safety",
+                    WidthPx = 1280, HeightPx = 720, Fps = 12, Codec = "H.264",
+                    SceneWidthM = 90, View = CameraView.StreetLevel, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Rejected,
+                    Note = "", RegisteredUtc = now.AddMonths(-2) },
+
+            // --- Marion County -------------------------------------------------
+            new() { CustomerId = marion, SiteId = SiteId("SR-22 @ Cordon Rd"),
+                    Label = "MAR-ITS-07", Location = "SR-22 & Cordon Rd, high mast",
+                    Operator = "Marion County Public Works",
+                    WidthPx = 3840, HeightPx = 2160, Fps = 30, Codec = "H.265",
+                    SceneWidthM = 46, View = CameraView.Overhead, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "", RegisteredUtc = now.AddMonths(-5) },
+
+            new() { CustomerId = marion,
+                    Label = "MAR-ITS-12", Location = "I-5 frontage, work zone temporary mast",
+                    Operator = "Marion County Public Works",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 20, Codec = "H.264",
+                    SceneWidthM = 55, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "Temporary mast; moves when the work zone moves.",
+                    RegisteredUtc = now.AddMonths(-1) },
+
+            new() { CustomerId = marion,
+                    Label = "MAR-PTZ-03", Location = "Cordon Rd maintenance yard",
+                    Operator = "Marion County Public Works",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 25, Codec = "H.264",
+                    SceneWidthM = 40, View = CameraView.Oblique, IsPtz = true, NightCapable = true,
+                    Status = CameraSourceStatus.Rejected,
+                    Note = "", RegisteredUtc = now.AddMonths(-1) },
+
+            // --- Puget Sound MPO -----------------------------------------------
+            new() { CustomerId = puget, SiteId = SiteId("Pike St & 4th Ave"),
+                    Label = "PSR-DT-118", Location = "Pike St & 4th Ave, building mount",
+                    Operator = "Seattle DOT",
+                    WidthPx = 2560, HeightPx = 1440, Fps = 25, Codec = "H.265",
+                    SceneWidthM = 26, View = CameraView.Overhead, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "Shared under a data-sharing agreement with Seattle DOT.",
+                    RegisteredUtc = now.AddMonths(-4) },
+
+            new() { CustomerId = puget,
+                    Label = "PSR-DT-142", Location = "3rd Ave transit spine",
+                    Operator = "Seattle DOT",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 10, Codec = "H.264",
+                    SceneWidthM = 34, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Approved,
+                    Note = "Bandwidth-capped feed; the frame rate is a network limit, not the camera's.",
+                    RegisteredUtc = now.AddMonths(-1) }
+        };
+
+        db.CameraSources.AddRange(cams);
+        await db.SaveChangesAsync();
+
+        logger.LogInformation("Gatevio: seeded {Count} camera sources.", cams.Count);
+        return cams.Count;
+    }
 
     /// <summary>Creates the study records that evaluate the seeded interventions.</summary>
     static async Task<int> SeedStudiesAsync(GatevioDb db, List<Site> sites, DateTime now, ILogger logger)

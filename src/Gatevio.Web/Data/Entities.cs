@@ -258,6 +258,86 @@ public class ReportRun
     public string Summary { get; set; } = "";
 }
 
+// --- camera sources --------------------------------------------------------
+
+/// <summary>How the camera sees the scene. Geometry decides what can be measured.</summary>
+public enum CameraView
+{
+    /// <summary>Looking down from a mast or building. Least occlusion.</summary>
+    Overhead,
+    /// <summary>The usual traffic-camera angle: elevated and looking along the road.</summary>
+    Oblique,
+    /// <summary>Near eye level. Road users hide behind each other.</summary>
+    StreetLevel
+}
+
+public enum CameraSourceStatus
+{
+    /// <summary>Registered, not yet assessed.</summary>
+    Proposed,
+    /// <summary>Assessed and usable; not yet processing.</summary>
+    Approved,
+    /// <summary>Producing measurements.</summary>
+    Processing,
+    /// <summary>Assessed and not usable for anything this product sells.</summary>
+    Rejected
+}
+
+/// <summary>
+/// An existing camera the customer already owns, offered to Gatevio as a source
+/// of measurements.
+///
+/// This is the software-first model: no Gatevio hardware on the street, so no
+/// unit to manufacture, certify, ship or stock. What it costs instead is control
+/// over the input. A camera chosen years ago to let a person watch a junction is
+/// often a poor instrument for counting — it pans, or it cannot resolve a cyclist,
+/// or it sees nothing after dark. The product's job is to say which, before anyone
+/// signs anything.
+/// </summary>
+public class CameraSource
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
+    /// <summary>Set once the camera is feeding a measurement site.</summary>
+    public int? SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public string Label { get; set; } = "";
+    public string Location { get; set; } = "";
+    /// <summary>Who operates the camera — often not the buyer of the analytics.</summary>
+    public string Operator { get; set; } = "";
+
+    public int WidthPx { get; set; }
+    public int HeightPx { get; set; }
+    public double Fps { get; set; }
+    public string Codec { get; set; } = "";
+
+    /// <summary>
+    /// Width of the road scene the camera has to cover, in metres. Together with
+    /// the sensor width this gives pixels per metre, which is what actually
+    /// decides whether a cyclist can be told from a pedestrian.
+    /// </summary>
+    public double SceneWidthM { get; set; }
+
+    public CameraView View { get; set; }
+    /// <summary>
+    /// A camera that pans, tilts or zooms cannot hold a counting line: the moment
+    /// an operator moves it, the geometry the counts depend on is gone.
+    /// </summary>
+    public bool IsPtz { get; set; }
+    /// <summary>Whether the scene is lit, or the camera has usable infrared, after dark.</summary>
+    public bool NightCapable { get; set; }
+
+    public CameraSourceStatus Status { get; set; }
+    public string Note { get; set; } = "";
+    public DateTime RegisteredUtc { get; set; }
+
+    /// <summary>Pixels across one metre of scene. The single most useful number here.</summary>
+    public double PixelsPerMetre => SceneWidthM > 0 ? WidthPx / SceneWidthM : 0;
+}
+
 // --- before/after studies --------------------------------------------------
 
 /// <summary>
