@@ -462,6 +462,17 @@ public class EvidencePack(
                 + "missing speed is not a speed of zero. Intervals are Welch, which does not "
                 + "assume the two windows have equal variance.</p>\n");
 
+        if (r.Metrics.Any(m => m.Metric == StudyMetric.Conflicts))
+            sb.Append("<p class=\"small muted\">A conflict here is an interaction with a "
+                    + $"post-encroachment time of {SafetyMethod.ConflictPetSeconds:0.#} seconds or "
+                    + "less — the gap between one road user leaving a point of potential collision "
+                    + "and the next arriving at it. The threshold is stated because post-encroachment "
+                    + "time moves by more than half a second on the choice of reference point alone, "
+                    + "so a conflict count without one cannot be compared with anybody else's. A "
+                    + "conflict is a leading indicator and not a crash: it says whether something "
+                    + "moved, months before collision records could, and it is not a prediction of "
+                    + "casualties.</p>\n");
+
         sb.Append($"<footer>Gatevio · {H(p.CustomerName)} · generated "
                 + $"{p.GeneratedUtc:yyyy-MM-dd HH:mm} UTC<br>"
                 + "This pack records measurements of road users. It contains no licence plates "

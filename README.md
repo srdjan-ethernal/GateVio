@@ -64,6 +64,48 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Surrogate safety
+
+The reporting a European city owes under Implementing Regulation (EU) 2026/1554
+is drawn from the CARE database, police records and hospital records — from
+collisions that have already happened. A city trying to halve road deaths by 2030
+therefore cannot use its own mandated indicators to find out whether a measure
+worked: it has to wait for the harm to accumulate first. Surrogate measurement
+answers the question the mandated indicators structurally cannot, which is why it
+is the one genuine demand driver this market still has.
+
+That only holds if the figures are defensible, so `/safety` publishes its method:
+
+- **A conflict is a post-encroachment time of 5.0 s or less.** Severity is a band
+  of PET and nothing else (critical < 0.8 s, serious < 1.3 s, moderate < 1.9 s,
+  slight < 2.6 s). PET shifts by more than half a second on the choice of
+  reference point alone, so a rate published without its threshold cannot be
+  compared with anyone else's — or with its own a year later after a retrain.
+- **Every count carries a 95% Poisson interval** (Byar's approximation: the
+  standard method for rare-event rates normalised to a population, within ~1% of
+  the exact chi-square interval and checkable by hand).
+- **Sites are compared against the network's own rate**, not ordered by their
+  own. The question an authority asks is "is this worse than our roads generally,
+  by more than the counting noise", which is observed against expected with an
+  interval. A site is called out only when the whole interval sits one side of
+  parity.
+- **Fewer than 5 observed conflicts and a site is not ranked at all.** At three
+  events the interval spans roughly a factor of five; an ordered position implies
+  precision that is not there, and a city that resurfaces the wrong junction
+  because of it has been harmed by the product.
+- **"Not distinguishable" comes with what would settle it** — how many conflicts
+  at the rate seen so far, and therefore how much longer to watch. Where no such
+  figure is shown, the site sits too close to the network rate for waiting to
+  separate it, and should be judged on something else.
+
+Severity is reported beside the rate and kept out of the ranking arithmetic: the
+previous severity-weighted score was invented rather than derived, never stated
+on the page, and weighting a Poisson count destroys the assumption that lets an
+interval be put on it.
+
+A conflict is not a crash, and the product does not claim to have calibrated the
+relationship for any particular road.
+
 ## Evidence packs
 
 The first output of the product that survives without the product. A city does

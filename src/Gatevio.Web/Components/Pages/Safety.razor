@@ -49,34 +49,78 @@
     <div class="grid g-2-1 mt16">
         <div class="card">
             <div class="card-head">
-                <h2 class="card-title">Sites ranked by conflict rate</h2>
-                <span class="card-note">Severity-weighted, per 100k road users</span>
+                <h2 class="card-title">Sites against the network rate</h2>
+                <span class="card-note">
+                    Network average @_networkRate.ToString("0.00") conflicts per 100k road users
+                </span>
             </div>
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Site</th><th class="num">Conflicts</th><th class="num">High sev.</th>
-                        <th class="num">Mean PET</th><th class="num">Exposure</th><th class="num">Rate</th>
+                        <th>Site</th><th class="num">Conflicts</th><th class="num">Exposure</th>
+                        <th class="num">Rate / 100k</th><th>95% interval</th>
+                        <th class="num">vs expected</th><th>Standing</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var r in _ranking)
+                    @foreach (var (r, st) in _ranked)
                     {
                         <tr>
-                            <td><a href="/sites/@r.SiteId"><strong>@r.Name</strong></a></td>
+                            <td>
+                                <a href="/sites/@r.SiteId"><strong>@r.Name</strong></a>
+                                <br><span class="small muted">
+                                    @r.HighSeverity high severity · mean PET @r.AvgPet.ToString("0.00") s
+                                </span>
+                            </td>
                             <td class="num">@r.Events</td>
-                            <td class="num">@r.HighSeverity</td>
-                            <td class="num">@r.AvgPet.ToString("0.00") s</td>
                             <td class="num muted">@r.Exposure.ToString("N0")</td>
-                            <td class="num"><strong>@r.RatePer100k.ToString("0.00")</strong></td>
+                            <td class="num"><strong>@st.Rate.ToString("0.00")</strong></td>
+                            <td class="small muted">
+                                @st.RateLow.ToString("0.00") – @st.RateHigh.ToString("0.00")
+                            </td>
+                            <td class="num">
+                                @if (st.Standing == SafetyMethod.Standing.NotRanked)
+                                {
+                                    <span class="muted">—</span>
+                                }
+                                else
+                                {
+                                    <span>@st.Ratio.ToString("0.00")×</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="vbadge @StandingClass(st.Standing)">
+                                    @SafetyMethod.StandingLabel(st.Standing)
+                                </span>
+                                @if (st.EventsNeeded > 0 && r.Events > 0)
+                                {
+                                    var weeks = (int)Math.Ceiling(
+                                        (_days / 7.0) * st.EventsNeeded / r.Events) - (_days / 7);
+                                    <div class="small muted" style="margin-top:4px">
+                                        needs ~@st.EventsNeeded conflicts
+                                        @if (weeks > 0)
+                                        {
+                                            <text>· about @weeks more week@(weeks == 1 ? "" : "s")</text>
+                                        }
+                                    </div>
+                                }
+                            </td>
                         </tr>
                     }
                 </tbody>
             </table>
             <div class="card-note mt16">
-                Ranking by raw counts just finds the busiest road. Normalising by exposure
-                (measured road users at that site over the same window) is what makes the
-                comparison between a quiet residential crossing and an arterial meaningful.
+                Ranking by raw counts finds the busiest road, so the rate is per 100,000 measured
+                road users at that site over the same window. But a rate on its own is still not
+                enough: conflicts are rare, and at these counts an ordered list mostly orders the
+                noise. Each site is therefore compared against what the network's own rate predicts
+                for its exposure, and is called out only when the whole interval sits on one side
+                of parity. A site showing <em>not distinguishable</em> is not safe — it is a site
+                this much observation cannot separate from the network. Where that is the case the
+                table says what would settle it: how many conflicts, at the rate seen so far, and
+                therefore how much longer the site has to be watched. A site with no such note is
+                one sitting so close to the network rate that waiting will not separate it, and
+                which should be judged on something other than its conflict count.
             </div>
         </div>
 
@@ -90,6 +134,56 @@
                 <h2 class="card-title">Severity mix</h2>
             </div>
             <HBarChart Items="_sevItems" Unit="conflicts" />
+        </div>
+    </div>
+
+    <div class="card mt16">
+        <div class="card-head">
+            <h2 class="card-title">How a conflict is defined and counted</h2>
+            <span class="card-note">Published, because a conflict rate without a method compares to nothing</span>
+        </div>
+        <div class="method">
+            <p>
+                An interaction is recorded as a conflict when
+                <strong>post-encroachment time is @SafetyMethod.ConflictPetSeconds.ToString("0.#") seconds
+                or less</strong> — the gap between one road user leaving a point of potential
+                collision and the next arriving at it. Severity is a band of PET and nothing else:
+                @string.Join(", ", SafetyMethod.SeverityBands.Select(b => $"{b.Label} under {b.MaxPet:0.#} s")).
+                Two sites graded by this scale are graded the same way, which is the only reason
+                comparing them means anything.
+            </p>
+            <p>
+                <strong>Why the threshold is stated rather than tuned.</strong> PET moves by more
+                than half a second on the choice of reference point alone. A vendor who publishes
+                a conflict rate without publishing the threshold behind it has published a number
+                that cannot be compared with anyone else's, or with their own a year later after
+                the model was retrained.
+            </p>
+            <p>
+                <strong>Intervals.</strong> Conflicts are rare events in a window of exposure, so
+                each count carries a 95% Poisson interval by Byar's approximation — the standard
+                method for rare-event rates normalised to a population, within about one percent
+                of the exact chi-square interval and simple enough to check by hand. A site with
+                fewer than @SafetyMethod.MinEventsToRank observed conflicts is not placed in the
+                ranking at all: at three events the interval spans roughly a factor of five, and
+                an ordered position implies a precision that is not there.
+            </p>
+            <p>
+                <strong>What changed, and why.</strong> This ranking previously used a
+                severity-weighted score — each conflict counted once and each high-severity one
+                counted three times. That weighting was invented rather than derived, it was
+                never stated on the page, and weighting a Poisson count breaks the assumption
+                that lets an interval be put on it. Severity is now reported alongside the rate as
+                context and kept out of the ranking arithmetic.
+            </p>
+            <p class="warn-text">
+                <strong>What this does not measure.</strong> A conflict is not a crash, and the
+                relationship between the two is a modelled one that this product does not claim to
+                have calibrated for your roads. Conflicts are a leading indicator: they say where
+                to look and whether a change moved something, months before collision statistics
+                could. They are not a prediction of casualties, and should never be presented to a
+                committee as one.
+            </p>
         </div>
     </div>
 
@@ -127,12 +221,22 @@
 @code {
     int _days = 30;
     List<SafetyRank> _ranking = new();
+    List<(SafetyRank Rank, SafetyMethod.SiteStanding Standing)> _ranked = new();
+    double _networkRate;
     List<SafetyRow> _events = new();
     List<(string, double, string?)> _kindItems = new();
     List<(string, double, string?)> _sevItems = new();
     int _vulnerable;
 
     async Task SetDays(int d) { _days = d; await LoadAsync(); }
+
+    static string StandingClass(SafetyMethod.Standing s) => s switch
+    {
+        SafetyMethod.Standing.Above => "badge-alert",
+        SafetyMethod.Standing.Below => "badge-ok",
+        SafetyMethod.Standing.Typical => "badge-warn",
+        _ => "badge-none"
+    };
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -146,6 +250,23 @@
 
         _ranking = await Analytics.GetSafetyRankingAsync(from, now, cu);
         _events = await Analytics.GetSafetyEventsAsync(null, from, now, 500, cu);
+
+        // The comparator is this customer's own network over the same window:
+        // total conflicts against total exposure. Comparing a city's junctions
+        // with a national average would import a different measurement method
+        // along with the number, which is the thing this product refuses to do.
+        long totalEvents = _ranking.Sum(r => (long)r.Events);
+        long totalExposure = _ranking.Sum(r => r.Exposure);
+        _networkRate = totalExposure > 0 ? totalEvents / (totalExposure / 100_000.0) : 0;
+
+        _ranked = _ranking
+            .Select(r => (Rank: r, Standing: SafetyMethod.Compare(r.Events, r.Exposure, _networkRate)))
+            // Sites the evidence actually separates come first; within those, by
+            // rate. Sites with too little evidence to rank sort last rather than
+            // being hidden — a junction nobody has watched enough is a finding.
+            .OrderBy(x => x.Standing.Standing == SafetyMethod.Standing.NotRanked ? 1 : 0)
+            .ThenByDescending(x => x.Standing.Rate)
+            .ToList();
 
         _vulnerable = _events.Count(e =>
             e.Kind is SafetyEventKind.VehiclePedestrianConflict or SafetyEventKind.VehicleCyclistConflict);

@@ -130,6 +130,10 @@ a:hover { text-decoration: underline; }
 .badge-ok   { background: #e3f4ec; color: #0c6b43; }
 .badge-part { background: #fdf3e0; color: #8a5a06; }
 .badge-warn { background: #f0f2f5; color: #5b6878; }
+/* Reserved for a finding that asks someone to act, so it is not spent on
+   "unknown" — a site the evidence cannot separate must not look like an alarm. */
+.badge-alert { background: #fbe9e9; color: #a52627; }
+.badge-none  { background: #f6f7f9; color: #8a929c; }
 
 /* Design badge and summary line above a study's table. */
 .study-strip {
