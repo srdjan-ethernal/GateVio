@@ -1,5 +1,6 @@
 @page "/studies/{Id:int}"
 @inject StudyService StudySvc
+@inject ModelRegistry Registry
 @inject Tenant Tenant
 
 <PageTitle>Gatevio · @(_result?.Study.Title ?? "Study")</PageTitle>
@@ -19,6 +20,26 @@ else
     <PageHeader Title="@r.Study.Title" Subtitle="@($"{r.SiteName} · intervention {SiteClock.ToLocal(r.Study.InterventionUtc):d MMM yyyy}")" />
 
     <div class="content">
+        @if (_modelChanges.Count > 0)
+        {
+            var inside = _modelChanges.Any(c => c.InBeforeWindow || c.InAfterWindow);
+            <div class="note halt mb16">
+                <strong>
+                    The detector changed @(inside ? "inside a measurement window" : "between the two windows").
+                </strong>
+                @foreach (var c in _modelChanges)
+                {
+                    <text>
+                        @c.From.Name → @c.To.Name on @SiteClock.ToLocal(c.AtUtc).ToString("d MMMM yyyy").
+                    </text>
+                }
+                Part of every difference below is the new detector rather than the street, and
+                this data cannot separate the two. Re-measure both windows with one version, or
+                validate both versions here and state the difference, before these figures are
+                used to justify spending. <a href="/models">Model register →</a>
+            </div>
+        }
+
         <div class="note mb16">
             <strong>@r.Study.Intervention</strong>
         </div>
@@ -223,12 +244,16 @@ else
 
     StudyResult? _result;
     bool _notFound;
+    List<ModelChangeInWindow> _modelChanges = new();
 
     protected override async Task OnInitializedAsync()
     {
         await Tenant.EnsureAsync();
         _result = await StudySvc.GetResultAsync(Id, Tenant.CustomerId);
         _notFound = _result is null;
+
+        if (_result is not null)
+            _modelChanges = await Registry.ChangesAcrossStudyAsync(_result.Study);
     }
 
     static string Signed(double v) => (v >= 0 ? "+" : "") + v.ToString("N1");

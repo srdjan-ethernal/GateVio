@@ -24,6 +24,7 @@ public class EvidencePack(
     StudyService studies,
     AccuracyService accuracy,
     CameraService cameras,
+    ModelRegistry models,
     IDbContextFactory<GatevioDb> dbFactory)
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -68,8 +69,59 @@ public class EvidencePack(
             .Select(s => s.Customer!.Name)
             .FirstOrDefaultAsync() ?? "";
 
+        var modelChanges = await models.ChangesAcrossStudyAsync(result.Study);
+
         return new Pack(result, acc, runs, siteCams,
-            Warnings(result, acc, siteCams), DateTime.UtcNow, customerName);
+            Warnings(result, acc, siteCams, modelChanges), DateTime.UtcNow, customerName);
+    }
+
+    /// <summary>
+    /// A model change inside the measurement windows, stated in the words a
+    /// reader needs rather than as a version number.
+    ///
+    /// This warning outranks the others in the list because it is the only one
+    /// that can make the headline figure wrong rather than merely uncertain. If
+    /// the detector changed between the two windows, part of the difference is
+    /// the detector, and nothing downstream separates the two.
+    /// </summary>
+    static Warning? ModelWarning(List<ModelChangeInWindow> changes)
+    {
+        if (changes.Count == 0) return null;
+
+        var inside = changes.Where(c => c.InBeforeWindow || c.InAfterWindow).ToList();
+        var between = changes.Where(c => c.BetweenWindows).ToList();
+
+        var detail = new List<string>();
+
+        foreach (var c in inside)
+        {
+            var which = c.InBeforeWindow ? "before" : "after";
+            detail.Add($"The detector changed from {c.From.Name} to {c.To.Name} on "
+                     + $"{SiteClock.ToLocal(c.AtUtc):d MMMM yyyy}, inside the {which} window. "
+                     + $"That window's numbers are a blend of two instruments, so its mean is "
+                     + "not a measurement of anything in particular.");
+        }
+
+        foreach (var c in between)
+        {
+            detail.Add($"The detector changed from {c.From.Name} to {c.To.Name} on "
+                     + $"{SiteClock.ToLocal(c.AtUtc):d MMMM yyyy}, between the two windows. "
+                     + "The before window was measured by one instrument and the after window "
+                     + "by another, so the difference reported here contains the change in the "
+                     + "street and the change in the detector, with no way to separate them "
+                     + "from this data.");
+        }
+
+        detail.Add("What would fix it: re-measure both windows with the current version "
+                 + "against the stored footage, or validate both versions at this site and "
+                 + "state the difference between them. Until one of those is done, treat the "
+                 + "headline figures as indicative and do not use them to justify spending.");
+
+        return new Warning(
+            inside.Count > 0
+                ? "The detector changed inside a measurement window"
+                : "The detector changed between the two windows",
+            string.Join(" ", detail));
     }
 
     /// <summary>
@@ -78,9 +130,14 @@ public class EvidencePack(
     /// printing it in your own.
     /// </summary>
     static List<Warning> Warnings(
-        StudyResult r, SiteAccuracy? acc, List<AssessedCamera> cams)
+        StudyResult r, SiteAccuracy? acc, List<AssessedCamera> cams,
+        List<ModelChangeInWindow> modelChanges)
     {
         var w = new List<Warning>();
+
+        // First in the list on purpose: it is the only warning here that can make
+        // the headline figure wrong rather than merely uncertain.
+        if (ModelWarning(modelChanges) is Warning mw) w.Add(mw);
 
         if (acc is null || acc.Runs == 0)
         {

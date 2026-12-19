@@ -354,6 +354,89 @@ public class CameraSource
     public double PixelsPerMetre => SceneWidthM > 0 ? WidthPx / SceneWidthM : 0;
 }
 
+// --- models ----------------------------------------------------------------
+
+/// <summary>What the weights may legally be used for. A procurement question, not a technical one.</summary>
+public enum LicenceStanding
+{
+    /// <summary>Reviewed, and clear for sale to a customer.</summary>
+    Cleared,
+    /// <summary>Usable, but with an obligation attached that the buyer must be told about.</summary>
+    Conditional,
+    /// <summary>Cannot ship to a paying customer as things stand.</summary>
+    Blocked,
+    /// <summary>Nobody has looked yet. Treated as blocked until someone has.</summary>
+    Unreviewed
+}
+
+/// <summary>
+/// One released version of the vision model, with where its weights came from
+/// and what they may be used for.
+///
+/// Two separate reasons this has to be a first-class record rather than a note
+/// in a deployment script:
+///
+/// First, measurement. Every accuracy figure this product publishes was measured
+/// against one specific version. A site running a version that has never been
+/// validated has no accuracy figure, whatever the page used to say — and a
+/// before/after comparison that spans a model change is measuring the model, not
+/// the street.
+///
+/// Second, procurement. A public authority buying software asks what the model
+/// is, where the weights came from and what licence governs them. The common
+/// object detectors ship under AGPL-3.0, whose network-use clause is a genuine
+/// obstacle to selling a hosted service, and "we'll check" is not an answer that
+/// survives a tender.
+/// </summary>
+public class ModelVersion
+{
+    public int Id { get; set; }
+
+    /// <summary>Version string as it appears in the inference logs.</summary>
+    public string Name { get; set; } = "";
+    public string Purpose { get; set; } = "";
+
+    public DateTime ReleasedUtc { get; set; }
+    public DateTime? RetiredUtc { get; set; }
+
+    /// <summary>Where the weights came from, honestly: trained, fine-tuned, or taken as-is.</summary>
+    public string WeightsOrigin { get; set; } = "";
+    public string TrainingData { get; set; } = "";
+
+    public string Licence { get; set; } = "";
+    public LicenceStanding Standing { get; set; }
+    public string LicenceNote { get; set; } = "";
+
+    /// <summary>What changed against the version before, in terms a customer can read.</summary>
+    public string Changes { get; set; } = "";
+
+    public bool IsRetired => RetiredUtc is not null;
+}
+
+/// <summary>
+/// Which model version was running at a site, and when. The history is kept
+/// rather than overwritten, because a number measured last March was measured by
+/// whatever was running last March.
+/// </summary>
+public class ModelDeployment
+{
+    public int Id { get; set; }
+
+    public int ModelVersionId { get; set; }
+    public ModelVersion? ModelVersion { get; set; }
+
+    public int SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public DateTime FromUtc { get; set; }
+    /// <summary>Null while it is still the version in service.</summary>
+    public DateTime? ToUtc { get; set; }
+
+    public string Note { get; set; } = "";
+
+    public bool IsCurrent => ToUtc is null;
+}
+
 // --- pilots ----------------------------------------------------------------
 
 /// <summary>Where a paid evaluation has got to.</summary>
@@ -522,6 +605,15 @@ public class ValidationRun
     public GroundTruthMethod Method { get; set; }
     /// <summary>Who produced the ground truth. Named so a buyer can ask them.</summary>
     public string Observer { get; set; } = "";
+
+    /// <summary>
+    /// The model version this run measured. An accuracy figure belongs to one
+    /// version of one model and to nothing else: carried across a retrain it
+    /// stops being evidence and becomes a claim.
+    /// </summary>
+    public int? ModelVersionId { get; set; }
+    public ModelVersion? ModelVersion { get; set; }
+
     public string Note { get; set; } = "";
     public DateTime CreatedUtc { get; set; }
 

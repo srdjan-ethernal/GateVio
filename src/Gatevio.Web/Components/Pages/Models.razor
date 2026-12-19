@@ -1,0 +1,163 @@
+@page "/models"
+@inject ModelRegistry Registry
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Models</PageTitle>
+<PageHeader Title="Model register"
+            Subtitle="Which model produced the numbers, and what its weights may be used for" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>A measurement is only as stable as the instrument that took it.</strong>
+        The accuracy and safety pages both rest on a claim that fails without this register:
+        that a figure published with its method can be compared with its own a year later.
+        It cannot, if the detector was quietly replaced in between. So every version is kept,
+        every site says which one it is running, and an accuracy figure belongs to one version
+        and to nothing else.
+    </div>
+
+    @if (_v is null)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Versions in service</div>
+                <div class="tile-value">@_v.Live<span class="tile-unit"> / @_v.Versions.Count</span></div>
+                <div class="tile-foot">Retired versions are kept, not deleted</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Cleared for sale</div>
+                <div class="tile-value">@_v.Versions.Count(x => x.Standing == LicenceStanding.Cleared)</div>
+                <div class="tile-foot">@_v.Conditional conditional · @_v.NotCleared not cleared</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Sites covered</div>
+                <div class="tile-value">@_v.Sites.Count(s => s.Current is not null)<span class="tile-unit"> / @_v.Sites.Count</span></div>
+                <div class="tile-foot">Running a recorded version</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Accuracy out of date</div>
+                <div class="tile-value">@_v.StaleAccuracy</div>
+                <div class="tile-foot">Running a version never validated here</div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Versions</h2>
+                <span class="card-note">Where the weights came from, and what that obliges</span>
+            </div>
+
+            @foreach (var m in _v.Versions)
+            {
+                <div class="pack-row" style="align-items:flex-start">
+                    <div style="flex:1">
+                        <p style="margin-bottom:6px">
+                            <strong>@m.Name</strong>
+                            <span class="small muted"> · @m.Purpose</span>
+                        </p>
+                        <p class="small muted" style="margin-bottom:8px">
+                            Released @SiteClock.ToLocal(m.ReleasedUtc).ToString("MMMM yyyy")@(m.RetiredUtc is DateTime r
+                                ? $", retired {SiteClock.ToLocal(r):MMMM yyyy}" : ", in service")
+                        </p>
+                        <dl class="kv" style="margin-bottom:8px">
+                            <dt>Weights</dt><dd style="font-weight:400">@m.WeightsOrigin</dd>
+                            <dt>Trained on</dt><dd style="font-weight:400">@m.TrainingData</dd>
+                            <dt>Licence</dt><dd style="font-weight:400">@m.Licence</dd>
+                            <dt>Changes</dt><dd style="font-weight:400">@m.Changes</dd>
+                        </dl>
+                        <p class="small @(m.Standing == LicenceStanding.Cleared ? "muted" : "warn-text")">
+                            @m.LicenceNote
+                        </p>
+                    </div>
+                    <div style="flex-shrink:0">
+                        <span class="vbadge @StandingClass(m.Standing)">
+                            @ModelRegistry.StandingLabel(m.Standing)
+                        </span>
+                    </div>
+                </div>
+            }
+
+            <p class="card-foot">
+                The common off-the-shelf detectors ship under AGPL-3.0, whose network-use clause
+                reaches a hosted service: serving results from those weights obliges us to offer
+                the whole service's source to whoever receives them. That is a procurement
+                question, not a technical one, and "we will check" does not survive a tender.
+                What each version descends from is therefore recorded, retired versions included.
+            </p>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What each site is running</h2>
+                <span class="card-note">And whether that version has been validated there</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Site</th><th>Version</th><th>Since</th>
+                        <th class="num">Runs on this version</th><th>Last validated</th><th>Accuracy</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in _v.Sites)
+                    {
+                        <tr>
+                            <td><a href="/sites/@s.Site.Id">@s.Site.Name</a></td>
+                            <td class="small">@(s.Current?.Name ?? "—")</td>
+                            <td class="small muted">
+                                @(s.Since is DateTime d ? SiteClock.ToLocal(d).ToString("d MMM yyyy") : "—")
+                            </td>
+                            <td class="num">@s.ValidationRunsOnCurrent</td>
+                            <td class="small muted">
+                                @(s.LastValidatedOnCurrent is DateTime lv
+                                    ? SiteClock.ToLocal(lv).ToString("d MMM yyyy") : "never")
+                            </td>
+                            <td>
+                                @if (s.Current is null)
+                                {
+                                    <span class="vbadge badge-none">No version recorded</span>
+                                }
+                                else if (s.AccuracyStale)
+                                {
+                                    <span class="vbadge badge-alert">Not measured on this version</span>
+                                }
+                                else
+                                {
+                                    <span class="vbadge badge-ok">Measured</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="card-foot">
+                A site running a version that has never been validated there has
+                <em>no</em> accuracy figure, however many runs were done on the version before.
+                Carrying the old number across a retrain turns evidence back into a claim, so
+                <a href="/accuracy">the accuracy page</a> says so rather than quoting it.
+            </p>
+        </div>
+    }
+</div>
+
+@code {
+    ModelRegistryView? _v;
+
+    static string StandingClass(LicenceStanding s) => s switch
+    {
+        LicenceStanding.Cleared => "badge-ok",
+        LicenceStanding.Conditional => "badge-part",
+        LicenceStanding.Blocked => "badge-alert",
+        _ => "badge-none"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _v = await Registry.GetAsync(Tenant.CustomerId);
+    }
+}

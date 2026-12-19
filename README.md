@@ -64,6 +64,42 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Model register
+
+Two pages in this product make a claim that fails without this one. The accuracy
+page publishes an error band; the safety page says a rate published with its
+threshold can be compared with its own a year later. Neither holds if the
+detector was quietly replaced in between — **a measurement is only as stable as
+the instrument that took it, and a vision model is an instrument that gets
+replaced every few months.**
+
+So `/models` keeps every version, retired ones included, with where its weights
+came from and what they may be used for. Three things follow from it:
+
+- **An accuracy figure belongs to one model version.** A site running a version
+  that has never been validated there has *no* accuracy figure, however many runs
+  were done on the version before. `/accuracy` withholds the old number rather
+  than carrying it across — carried across a retrain it stops being evidence and
+  becomes a claim.
+- **A before/after study that spans a model change is measuring the model.** If
+  the detector changed between the two windows, part of the difference is the new
+  detector, and nothing downstream separates the two. A change *inside* a window
+  is worse: that window's mean is a blend of two instruments. The study page and
+  the evidence pack both say so, and in the pack it is printed first — it is the
+  only warning there that can make the headline figure wrong rather than merely
+  uncertain.
+- **Licence standing is a procurement fact, not a footnote.** The common
+  off-the-shelf detectors ship under AGPL-3.0, whose network-use clause reaches a
+  hosted service: serving results from those weights obliges us to offer the whole
+  service's source to whoever receives them. Each version records what it
+  descends from and whether it can be sold, and "we'll check" does not survive a
+  tender.
+
+A customer sees their own sites but every model version, retired ones included.
+The lineage of the weights is an answer they are entitled to, and a version
+withdrawn for a licence problem is exactly the kind of thing a vendor is tempted
+to drop quietly.
+
 ## Pilots
 
 This market buys through a short paid evaluation: a few thousand euros and six to

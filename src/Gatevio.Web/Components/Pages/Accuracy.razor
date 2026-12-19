@@ -1,5 +1,6 @@
 @page "/accuracy"
 @inject AccuracyService Acc
+@inject ModelRegistry Registry
 @inject Tenant Tenant
 
 <PageTitle>Gatevio · Measurement accuracy</PageTitle>
@@ -122,23 +123,50 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Site</th><th class="num">Runs</th><th>Last validated</th><th>Status</th>
+                            <th>Site</th><th class="num">Runs</th><th>Last validated</th>
+                            <th>Detector</th><th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach (var s in _sites.OrderByDescending(x => x.Runs).ThenBy(x => x.SiteName))
                         {
+                            var stale = _staleOnCurrentModel.Contains(s.SiteId);
                             <tr>
                                 <td><a href="/sites/@s.SiteId"><strong>@s.SiteName</strong></a></td>
                                 <td class="num">@s.Runs</td>
                                 <td class="muted">
                                     @(s.LastValidatedUtc is DateTime t ? SiteClock.ToLocal(t).ToString("d MMM yyyy") : "—")
                                 </td>
-                                <td>@StatusBadge(s)</td>
+                                <td class="small">
+                                    @if (stale)
+                                    {
+                                        <span class="warn-text">Not measured on the version running</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">@(_currentModel.GetValueOrDefault(s.SiteId) ?? "—")</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (stale)
+                                    {
+                                        <span class="vbadge badge-alert">No current figure</span>
+                                    }
+                                    else
+                                    {
+                                        @StatusBadge(s)
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>
                 </table>
+                <p class="card-foot">
+                    An accuracy figure belongs to the model version it was measured against. Where
+                    the detector has been replaced since the last validation run, the old figure is
+                    withheld rather than carried across — it would be a claim, not evidence.
+                    <a href="/models">Model register →</a>
+                </p>
             </div>
 
             <div class="card">
@@ -225,6 +253,8 @@
     int _validated;
     double _hours;
     long _groundTruth;
+    HashSet<int> _staleOnCurrentModel = new();
+    Dictionary<int, string?> _currentModel = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -234,6 +264,10 @@
         _sites = await Acc.GetFleetAccuracyAsync(cu);
         _fleet = await Acc.GetFleetClassAccuracyAsync(cu);
         _runs  = await Acc.GetRunsAsync(cu);
+
+        var reg = await Registry.GetAsync(cu);
+        _staleOnCurrentModel = reg.Sites.Where(s => s.AccuracyStale).Select(s => s.Site.Id).ToHashSet();
+        _currentModel = reg.Sites.ToDictionary(s => s.Site.Id, s => s.Current?.Name);
 
         _validated   = _sites.Count(s => s.IsValidated);
         _hours       = _runs.Sum(r => (r.ToUtc - r.FromUtc).TotalHours);

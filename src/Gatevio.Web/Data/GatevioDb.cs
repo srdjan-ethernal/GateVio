@@ -19,6 +19,8 @@ public class GatevioDb : DbContext
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
     public DbSet<CameraSource> CameraSources => Set<CameraSource>();
+    public DbSet<ModelVersion> ModelVersions => Set<ModelVersion>();
+    public DbSet<ModelDeployment> ModelDeployments => Set<ModelDeployment>();
     public DbSet<Pilot> Pilots => Set<Pilot>();
     public DbSet<PilotGoal> PilotGoals => Set<PilotGoal>();
     public DbSet<Study> Studies => Set<Study>();
@@ -69,6 +71,23 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Site).WithMany()
             .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<CameraSource>().HasIndex(x => x.CustomerId);
+
+        b.Entity<ModelVersion>().HasIndex(x => x.Name).IsUnique();
+
+        b.Entity<ModelDeployment>()
+            .HasOne(x => x.ModelVersion).WithMany()
+            .HasForeignKey(x => x.ModelVersionId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<ModelDeployment>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ModelDeployment>().HasIndex(x => new { x.SiteId, x.FromUtc });
+
+        // Deleting a model version must never silently detach the evidence that
+        // was measured against it — a validation run with no version is an
+        // accuracy figure with no instrument.
+        b.Entity<ValidationRun>()
+            .HasOne(x => x.ModelVersion).WithMany()
+            .HasForeignKey(x => x.ModelVersionId).OnDelete(DeleteBehavior.Restrict);
 
         b.Entity<Pilot>()
             .HasOne(x => x.Customer).WithMany()

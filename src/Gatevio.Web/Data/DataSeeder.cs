@@ -34,12 +34,14 @@ public static class DataSeeder
         var studies = await SeedStudiesAsync(db, sites, DateTime.UtcNow, logger);
         var cameras = await SeedCamerasAsync(db, sites, DateTime.UtcNow, logger);
         var pilots = await SeedPilotsAsync(db, sites, DateTime.UtcNow, logger);
+        var models = await SeedModelsAsync(db, sites, DateTime.UtcNow, logger);
 
         sw.Stop();
         logger.LogInformation(
             "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs, "
-          + "{Studies} studies, {Cameras} camera sources, {Pilots} pilots in {Sec:N1}s.",
-            sites.Count, rows, runs, studies, cameras, pilots, sw.Elapsed.TotalSeconds);
+          + "{Studies} studies, {Cameras} camera sources, {Pilots} pilots, {Models} model "
+          + "versions in {Sec:N1}s.",
+            sites.Count, rows, runs, studies, cameras, pilots, models, sw.Elapsed.TotalSeconds);
     }
 
     /// <summary>
@@ -309,6 +311,124 @@ public static class DataSeeder
 
         logger.LogInformation("Gatevio: seeded {Count} camera sources.", cams.Count);
         return cams.Count;
+    }
+
+    /// <summary>
+    /// The model history, and which version ran where.
+    ///
+    /// The deployment dates are not decoration. One site is deliberately left
+    /// mid-study across a version change, because that is the error this
+    /// register exists to catch and a demo that never shows it is useless.
+    /// </summary>
+    static async Task<int> SeedModelsAsync(GatevioDb db, List<Site> sites, DateTime now, ILogger logger)
+    {
+        var v2 = new ModelVersion
+        {
+            Name = "gatevio-det-2.3",
+            Purpose = "Detection and tracking of road users",
+            ReleasedUtc = now.AddMonths(-14),
+            RetiredUtc = now.AddMonths(-5),
+            WeightsOrigin = "Ultralytics YOLOv8m, used as released with a fine-tuned head.",
+            TrainingData = "COCO, plus 41 h of overhead junction footage hand-labelled in-house.",
+            Licence = "AGPL-3.0",
+            Standing = LicenceStanding.Blocked,
+            LicenceNote = "AGPL-3.0 reaches across the network: serving results from these "
+                        + "weights obliges us to offer the whole service's source to the user. "
+                        + "A commercial licence from the vendor would lift it. Retired instead, "
+                        + "and the reason is recorded rather than quietly dropped.",
+            Changes = "First production detector."
+        };
+
+        var v3 = new ModelVersion
+        {
+            Name = "gatevio-det-3.0",
+            Purpose = "Detection and tracking of road users",
+            ReleasedUtc = now.AddMonths(-5),
+            RetiredUtc = null,
+            WeightsOrigin = "Trained from scratch on a RT-DETR architecture. No AGPL weights "
+                          + "in the lineage, deliberately.",
+            TrainingData = "128 h of overhead and oblique junction footage, hand-labelled "
+                         + "in-house, plus the public BDD100K set (BSD-3-Clause).",
+            Licence = "Proprietary — Gatevio owns the weights",
+            Standing = LicenceStanding.Cleared,
+            LicenceNote = "Clean-room retrain specifically so the service can be sold to a "
+                        + "public authority without a copyleft obligation attached to it.",
+            Changes = "Replaces the AGPL lineage. Better in rain and at dusk; cyclist recall "
+                    + "up at the cost of slightly more false positives on parked vehicles."
+        };
+
+        var vc = new ModelVersion
+        {
+            Name = "gatevio-cls-1.4",
+            Purpose = "Vehicle class assignment",
+            ReleasedUtc = now.AddMonths(-9),
+            WeightsOrigin = "Fine-tuned from a torchvision ResNet-50 (BSD-3-Clause).",
+            TrainingData = "92,000 hand-labelled vehicle crops from customer sites, used "
+                         + "under the processing terms in each contract.",
+            Licence = "BSD-3-Clause derivative",
+            Standing = LicenceStanding.Conditional,
+            LicenceNote = "Weights are ours, but the training crops came from customer "
+                        + "footage. Contracts permit it; a customer may still ask that their "
+                        + "footage be excluded, and that has to be answerable.",
+            Changes = "Separates light goods vehicles from vans, which the previous version "
+                    + "merged."
+        };
+
+        db.ModelVersions.AddRange(v2, v3, vc);
+        await db.SaveChangesAsync();
+
+        var byName = sites.ToDictionary(s => s.Name);
+        var deployments = new List<ModelDeployment>();
+
+        foreach (var s in sites)
+        {
+            // Everything ran 2.3 from the start and moved to 3.0 on the rollout.
+            // Two sites moved late, and each demonstrates a different failure:
+            //   Oak St      — moved mid-study, so its before/after is confounded.
+            //   Chestnut St — moved after its validation campaign, so its three
+            //                 runs measured a detector that is no longer there
+            //                 and it has no current accuracy figure despite them.
+            var movedOn = s.Name switch
+            {
+                "Oak St Corridor" => now.AddDays(-24),
+                "Chestnut St & 2nd Ave" => now.AddDays(-3),
+                _ => now.AddMonths(-5)
+            };
+
+            deployments.Add(new ModelDeployment
+            {
+                ModelVersionId = v2.Id, SiteId = s.Id,
+                FromUtc = now.AddMonths(-14), ToUtc = movedOn,
+                Note = "Initial deployment."
+            });
+            deployments.Add(new ModelDeployment
+            {
+                ModelVersionId = v3.Id, SiteId = s.Id,
+                FromUtc = movedOn, ToUtc = null,
+                Note = movedOn > now.AddMonths(-5)
+                    ? "Held back by a site outage, then rolled out late."
+                    : "Fleet rollout."
+            });
+        }
+
+        db.ModelDeployments.AddRange(deployments);
+        await db.SaveChangesAsync();
+
+        // Attach every validation run to whichever version was running when it
+        // was done, so an accuracy figure is attributable to an instrument.
+        var runs = await db.ValidationRuns.ToListAsync();
+        foreach (var r in runs)
+        {
+            var d = deployments.FirstOrDefault(x => x.SiteId == r.SiteId
+                                                 && x.FromUtc <= r.FromUtc
+                                                 && (x.ToUtc is null || x.ToUtc > r.FromUtc));
+            r.ModelVersionId = d?.ModelVersionId;
+        }
+        await db.SaveChangesAsync();
+
+        logger.LogInformation(
+            "Gatevio: seeded 3 model versions, {Deployments} deployments.", deployments.Count);
+        return 3;
     }
 
     /// <summary>
