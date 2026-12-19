@@ -1,0 +1,267 @@
+@page "/aadt"
+@inject AnnualAverage Annual
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Annual average</PageTitle>
+<PageHeader Title="Annual average daily traffic"
+            Subtitle="The number every agency asks for, produced only where a year of measurement exists" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>AADT is the number on the submission, and the one the counting trade is
+        loosest with.</strong>
+        The usual product is a two-week count multiplied by day-of-week and seasonal factors
+        borrowed from a station somewhere else, quoted to four significant figures with the
+        factoring error left out. A continuous sensor can avoid the problem entirely — but only
+        by having actually run for a year. Until then this page produces no AADT, because
+        nothing turns six weeks into a year: factoring needs a reference station with a year of
+        its own, and extrapolating assumes the missing months resemble the measured ones, which
+        is the assumption AADT exists to avoid.
+    </div>
+
+    @if (_rows is null)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else if (_rows.Count == 0)
+    {
+        <div class="viz-empty">No sites.</div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Publishable</div>
+                <div class="tile-value">@_rows.Count(r => r.Standing == AadtStanding.Publishable)<span class="tile-unit"> / @_rows.Count</span></div>
+                <div class="tile-foot">Sites with a full year of valid months</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Longest record</div>
+                <div class="tile-value">@_rows.Max(r => r.DaysOfRecord)<span class="tile-unit"> days</span></div>
+                <div class="tile-foot">@AnnualAverage.DaysForAYear needed</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Claimed in service</div>
+                <div class="tile-value">@_rows.Count(r => r.MonthsSinceCommissioned >= 12)<span class="tile-unit"> / @_rows.Count</span></div>
+                <div class="tile-foot">Commissioned 12 months ago or more</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Earliest available</div>
+                <div class="tile-value" style="font-size:22px">@EarliestLabel()</div>
+                <div class="tile-foot">If nothing further is lost</div>
+            </div>
+        </div>
+
+        var contradicting = _rows.Where(r => r.RecordContradictsCommissioning).ToList();
+
+        @if (contradicting.Count > 0)
+        {
+            <div class="note halt mt16">
+                <strong>@contradicting.Count site(s) have been installed for a year and hold
+                less data than that.</strong>
+                <div class="mt8">
+                    @string.Join(", ", contradicting.Select(r =>
+                        $"{r.Site.Name} — commissioned {r.MonthsSinceCommissioned} months ago, "
+                      + $"{r.DaysOfRecord} days of record"))
+                </div>
+                <div class="small muted mt8">
+                    Eligibility here is decided by the rows that exist, never by the
+                    commissioning date. A site can be in service for thirteen months and hold
+                    six weeks of measurement — because of a retention policy, a migration, a
+                    long outage or a sensor that was replaced — and an annual average computed
+                    from what is on disk would be a six-week average wearing an annual label.
+                    The difference is invisible once the number is in a report.
+                </div>
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">By site</h2>
+                <span class="card-note">
+                    A month counts toward a year at @AnnualAverage.MinValidDaysPerMonth usable days
+                </span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Site</th>
+                        <th class="num">Days of record</th>
+                        <th class="num">Valid months</th>
+                        <th class="num">AADT</th>
+                        <th>Standing</th>
+                        <th>What is missing</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in _rows)
+                    {
+                        <tr>
+                            <td>
+                                <a href="/sites/@r.Site.Id"><strong>@r.Site.Name</strong></a>
+                                @if (r.FirstDay is not null)
+                                {
+                                    <br><span class="small muted">
+                                        @r.FirstDay.Value.ToString("d MMM yyyy") – @r.LastDay!.Value.ToString("d MMM yyyy")
+                                    </span>
+                                }
+                            </td>
+                            <td class="num">
+                                @r.DaysOfRecord
+                                <br><span class="small muted">@r.DaysUsable usable</span>
+                            </td>
+                            <td class="num">
+                                @r.MonthsValid<span class="muted"> / @r.MonthsAssessable</span>
+                                @if (r.Months.Count > r.MonthsAssessable)
+                                {
+                                    <br>
+                                    <span class="small muted">
+                                        @(r.Months.Count - r.MonthsAssessable) part month(s) at the ends
+                                    </span>
+                                }
+                            </td>
+                            <td class="num">
+                                @if (r.Aadt is double a)
+                                {
+                                    <strong>@a.ToString("N0")</strong>
+                                    @if (r.MeasurementBandPct is double b)
+                                    {
+                                        <br>
+                                        <span class="small muted">±@b.ToString("0.0")% measurement</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="badge @StandingClass(r.Standing)">
+                                    @AnnualAverage.Describe(r.Standing)
+                                </span>
+                            </td>
+                            <td class="small muted">
+                                @if (r.Standing == AadtStanding.Publishable)
+                                {
+                                    <text>
+                                        Nothing. Mean of @r.AnnualDays measured days,
+                                        @r.AnnualFrom!.Value.ToString("d MMM yyyy") –
+                                        @r.AnnualTo!.Value.ToString("d MMM yyyy") — a census of
+                                        that year rather than a sample of it, so there is no
+                                        sampling error to quote, only the detector's
+                                        volume-weighted band.
+                                        @if (r.DaysOfRecord > AnnualAverage.DaysForAYear)
+                                        {
+                                            <br>
+                                            <text>
+                                                The record runs to @r.DaysOfRecord days; the extra
+                                                @(r.DaysOfRecord - AnnualAverage.DaysForAYear) are
+                                                left out so no month gets counted twice.
+                                            </text>
+                                        }
+                                    </text>
+                                }
+                                else if (r.Standing == AadtStanding.MonthsIncomplete)
+                                {
+                                    <text>
+                                        @r.MonthsShort.Count full month(s) below
+                                        @AnnualAverage.MinValidDaysPerMonth usable days:
+                                        @string.Join(", ", r.MonthsShort
+                                            .Select(m => $"{m.Label} ({m.DaysUsable})"))
+                                    </text>
+                                }
+                                else
+                                {
+                                    <text>
+                                        @(AnnualAverage.DaysForAYear - r.DaysOfRecord) more days.
+                                        @if (r.EarliestPublishable is DateOnly ep)
+                                        {
+                                            <text>
+                                                Earliest @ep.ToString("d MMM yyyy") if nothing
+                                                further is lost.
+                                            </text>
+                                        }
+                                        @if (r.InterimMean > 0)
+                                        {
+                                            <br>
+                                            <text>
+                                                The @r.DaysUsable-day mean is
+                                                @r.InterimMean.ToString("N0") a day. That is not
+                                                an AADT and must not be submitted as one.
+                                            </text>
+                                        }
+                                    </text>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Why there is no factored figure here</h2>
+                <span class="card-note">Both halves of the standard method are missing</span>
+            </div>
+            <div class="method">
+                <p>
+                    A short count becomes an AADT by multiplying it by a day-of-week factor and a
+                    monthly factor, taken from a continuous counting station judged to behave like
+                    the road in question. Both halves of that are missing:
+                </p>
+                <ul>
+                    <li>
+                        <strong>No reference station with a year.</strong> The factors have to come
+                        from somewhere, and the only honest source is a continuous station in the
+                        same factor group. None of these sites has a year yet, so there is nothing
+                        to derive factors from.
+                    </li>
+                    <li>
+                        <strong>Group membership is itself a year-long finding.</strong> Deciding
+                        that two roads share a seasonal pattern means watching both across the
+                        seasons. It cannot be asserted from road class, lane count or a map.
+                    </li>
+                    <li>
+                        <strong>A borrowed factor set imports its own geography.</strong> Published
+                        factors from another state or country carry that place's tourism, harvest,
+                        school terms and weather. Applying them here would move the error out of
+                        sight rather than reduce it.
+                    </li>
+                </ul>
+                <p class="muted">
+                    An agency that requires AADT now, and accepts factored short counts, can get
+                    one from a conventional count programme. This product will have a measured one
+                    instead, and the date it arrives is in the table above.
+                </p>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    List<SiteAadt>? _rows;
+
+    string EarliestLabel()
+    {
+        var dates = _rows!
+            .Where(r => r.Standing != AadtStanding.Publishable && r.EarliestPublishable is not null)
+            .Select(r => r.EarliestPublishable!.Value)
+            .ToList();
+
+        return dates.Count == 0 ? "—" : dates.Min().ToString("MMM yyyy");
+    }
+
+    static string StandingClass(AadtStanding s) => s switch
+    {
+        AadtStanding.Publishable => "badge-ok",
+        AadtStanding.MonthsIncomplete => "badge-part",
+        _ => "badge-none"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _rows = await Annual.GetAsync(Tenant.CustomerId);
+    }
+}

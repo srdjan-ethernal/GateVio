@@ -45,6 +45,11 @@ builder.Services.AddScoped<StudyService>(sp => new StudyService(
 builder.Services.AddScoped<EvidencePack>();
 builder.Services.AddScoped<ChangeWatch>();
 builder.Services.AddScoped<Provenance>();
+builder.Services.AddScoped<AnnualAverage>(sp => new AnnualAverage(
+    connectionString,
+    sp.GetRequiredService<IDbContextFactory<GatevioDb>>(),
+    sp.GetRequiredService<Coverage>(),
+    sp.GetRequiredService<AccuracyService>()));
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 

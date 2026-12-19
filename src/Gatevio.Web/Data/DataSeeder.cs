@@ -13,6 +13,23 @@ namespace Gatevio.Web.Data;
 public static class DataSeeder
 {
     public const int HistoryDays = 42;       // six full weeks
+
+    /// <summary>
+    /// One site carries more than a year, so the annual-average path is exercised
+    /// rather than merely written.
+    ///
+    /// Everything else gets six weeks, which is enough for the studies, the change
+    /// watch and the safety intervals, and keeps the seed quick. But AADT is the
+    /// one figure here that a customer submits to an agency, and a branch that
+    /// produces a submittable number has to be run before it ships — a page that
+    /// could only ever say "not yet" would leave the publishing path untested.
+    ///
+    /// An MPO is the right site for it: a permanent count station is exactly what
+    /// a metropolitan planning organisation runs, and AADT is exactly what it is
+    /// asked for.
+    /// </summary>
+    public const string LongHistorySite = "Pike St & 4th Ave";
+    public const int LongHistoryDays = 400;
     public const int TurningDays = 14;       // turning counts are costlier, keep a shorter window
     public const int ParkingSessionDays = 14;
 
@@ -972,7 +989,10 @@ public static class DataSeeder
 
             new() { Customer = pugetMpo, Name = "Pike St & 4th Ave", Kind = SiteKind.Intersection,
                     Address = "Pike St & 4th Ave", City = "Seattle", Latitude = 47.6101, Longitude = -122.3355,
-                    SpeedLimitKph = 40, CommissionedOn = now.AddMonths(-5) },
+                    // Commissioned before its record begins, because it is the one
+                    // permanent count station here and its history has to be
+                    // longer than a year for the annual average to mean anything.
+                    SpeedLimitKph = 40, CommissionedOn = now.AddDays(-LongHistoryDays - 11) },
 
             new() { Customer = crestline, Name = "US-26 Digital Billboard N", Kind = SiteKind.AdScreen,
                     Address = "US-26 WB MP 71", City = "Beaverton", Latitude = 45.4882, Longitude = -122.8037,
@@ -1059,6 +1079,11 @@ public static class DataSeeder
                          CreatedOn = now.AddMonths(-11), LastUsedUtc = now.AddMinutes(-7), CallCount = 184_522 },
             new ApiKey { Customer = marion, Label = "Marion ATSPM feed", Key = "gv_live_mrn_3Bn8RtYs6Vqz",
                          CreatedOn = now.AddMonths(-7), LastUsedUtc = now.AddMinutes(-41), CallCount = 96_310 },
+            // An MPO pulls AADT into its travel-demand model. It is the customer
+            // most likely to hit /aadt over the API, and the one with a permanent
+            // count station to answer from.
+            new ApiKey { Customer = pugetMpo, Label = "Regional travel model intake", Key = "gv_live_pgt_X4vNq8Lb2Hmt",
+                         CreatedOn = now.AddMonths(-13), LastUsedUtc = now.AddHours(-19), CallCount = 41_668 },
             new ApiKey { Customer = crestline, Label = "Programmatic SSP delivery", Key = "gv_live_crs_Zk5Hf1NuW8ar",
                          CreatedOn = now.AddMonths(-4), LastUsedUtc = now.AddMinutes(-2), CallCount = 1_204_887 },
             new ApiKey { Customer = harborview, Label = "Asset-management dashboard", Key = "gv_live_hbv_Pm6Td0Cg9Jex",
@@ -1127,6 +1152,10 @@ public static class DataSeeder
             var weightSum = approachWeight.Sum();
             for (int i = 0; i < approachWeight.Length; i++) approachWeight[i] /= weightSum;
 
+            var siteStartUtc = site.Name == LongHistorySite
+                ? endUtc.AddDays(-LongHistoryDays)
+                : startUtc;
+
             bool officeProfile = site.Name.Contains("Center", StringComparison.OrdinalIgnoreCase);
             var intervention = InterventionBySite.GetValueOrDefault(site.Name);
 
@@ -1140,7 +1169,7 @@ public static class DataSeeder
                               To: o.ToHoursAgo is double h ? endUtc.AddHours(-h) : endUtc))
                 .ToArray();
 
-            for (var t = startUtc; t < endUtc; t = t.AddMinutes(15))
+            for (var t = siteStartUtc; t < endUtc; t = t.AddMinutes(15))
             {
                 // Down means down: no counts, no occupancy, no impressions and no
                 // conflicts. A conflict the camera could not have seen is the

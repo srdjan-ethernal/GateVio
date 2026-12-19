@@ -66,6 +66,61 @@ to API customers, and the summary rides on every measurement response — see
 *Provenance on every API response* below, which is where it actually does its
 work.
 
+## Annual average, or a date instead of one
+
+AADT is the number on the submission, the impact study and the grant application
+— and the one the counting trade is loosest with. The usual product is a two-week
+count multiplied by day-of-week and seasonal factors borrowed from a station
+somewhere else, quoted to four significant figures with the factoring error left
+out.
+
+A continuous sensor avoids the problem entirely, **but only by having actually run
+for a year**. Until then nothing here produces an AADT, because no arithmetic
+creates one:
+
+- Factoring a short count needs factors from a continuous station in the same
+  factor group — and group membership is itself a year-long finding. It cannot be
+  asserted from road class or a map.
+- A borrowed factor set imports its own geography: that place's tourism, harvest,
+  school terms and weather. It moves the error out of sight, not down.
+- Extrapolating six weeks assumes the missing forty-six resemble the six, which is
+  the assumption AADT exists to avoid.
+
+So `/aadt` publishes the figure where a year of valid months exists, and otherwise
+reports what is there, what is missing, and the date the answer arrives. The
+interim mean is shown, labelled: *"that is not an AADT and must not be submitted
+as one."*
+
+### Eligibility comes from the rows, never the install date
+
+Three seeded sites have been commissioned for twelve months and hold six weeks of
+data. A naive version reads `CommissionedOn`, sees a year, and publishes a
+six-week average wearing an annual label — a difference that is invisible once the
+number reaches a report. The page shows both figures side by side and says which
+one decides.
+
+### Two corrections found by running it
+
+- **Boundary months.** The first version failed a 401-day record for "Nov 2025
+  (17 days)" and "Dec 2026 (19)" — the partial months at the ends of the record,
+  which the site was never asked to cover. The validity rule now applies only to
+  months the record wholly contains; their days still feed the mean.
+- **The 36 extra days.** Averaging a 401-day record gives November and December
+  two votes each. The figure is taken over the most recent 365 days, and the page
+  names them.
+
+### No sampling error
+
+A full year of daily totals is a **census of the year, not a sample of it**. There
+is nothing to infer, so no sampling error is quoted. What remains is measurement
+error — the detector's validated band, volume-weighted across classes. (Using the
+car band alone understated an all-class total by nearly half: ±2.9% against
+±4.9%.) A factored short count carries both kinds of error and usually reports
+neither.
+
+`GET /v1/sites/{id}/aadt` returns `aadt: null` with a `standing` an integration can
+branch on, so a pipeline cannot mistake an interim mean for an annual figure.
+
 ## Coverage: the days that are actually there
 
 A daily total is `SUM(Count) GROUP BY day`. That gives a day with 40 buckets and a

@@ -106,6 +106,54 @@ public static class ApiEndpoints
             });
         });
 
+        // AADT, or a refusal with a date on it. An integration that expects a
+        // number here gets `aadt: null` and a standing it can branch on, rather
+        // than a short-count mean that would be published as an annual figure.
+        v1.MapGet("/sites/{id:int}/aadt", async (
+            int id, HttpContext ctx, IDbContextFactory<GatevioDb> f, AnnualAverage annual) =>
+        {
+            var customer = await Authenticate(ctx, f);
+            if (customer is null) return Unauthorised();
+            if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
+
+            await using var db = await f.CreateDbContextAsync();
+            var site = await db.Sites.AsNoTracking().FirstAsync(s => s.Id == id);
+            var a = await annual.ForSiteAsync(site);
+
+            return Results.Ok(new
+            {
+                siteId = id,
+                aadt = a.Aadt,
+                standing = a.Standing.ToString(),
+                publishable = a.Standing == AadtStanding.Publishable,
+                measurementBandPct = a.MeasurementBandPct,
+                daysOfRecord = a.DaysOfRecord,
+                daysUsable = a.DaysUsable,
+                firstDay = a.FirstDay?.ToString("yyyy-MM-dd"),
+                lastDay = a.LastDay?.ToString("yyyy-MM-dd"),
+                monthsValid = a.MonthsValid,
+                monthsAssessable = a.MonthsAssessable,
+                minValidDaysPerMonth = AnnualAverage.MinValidDaysPerMonth,
+                annualWindowFrom = a.AnnualFrom?.ToString("yyyy-MM-dd"),
+                annualWindowTo = a.AnnualTo?.ToString("yyyy-MM-dd"),
+                annualWindowDays = a.AnnualDays,
+                earliestPublishable = a.EarliestPublishable?.ToString("yyyy-MM-dd"),
+                monthsSinceCommissioned = a.MonthsSinceCommissioned,
+                recordContradictsCommissioning = a.RecordContradictsCommissioning,
+                interimDailyMean = a.InterimMean,
+                method = a.Standing == AadtStanding.Publishable
+                    ? "Mean of measured daily totals over the most recent 365 days of the "
+                    + "record (annualWindowFrom..annualWindowTo). A census of that year rather "
+                    + "than a sample of it, so no sampling error is quoted; measurementBandPct "
+                    + "is the detector's validated 95% band, volume-weighted across classes. "
+                    + "Days beyond 365 are excluded so no month is counted twice."
+                    : "No AADT is published. Factoring a short count needs day-of-week and "
+                    + "monthly factors from a continuous station with a year of its own, and "
+                    + "no site here has one yet. interimDailyMean is the mean of the days "
+                    + "measured so far and is NOT an annual average."
+            });
+        });
+
         // The full accuracy record, for a customer who wants the per-class detail
         // and the runs behind it. The summary rides on every measurement response
         // as `provenance` — that is where it does its work, because a caveat in a
