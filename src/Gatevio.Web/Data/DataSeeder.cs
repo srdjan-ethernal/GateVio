@@ -33,12 +33,13 @@ public static class DataSeeder
         var runs = await SeedValidationAsync(db, sites, logger);
         var studies = await SeedStudiesAsync(db, sites, DateTime.UtcNow, logger);
         var cameras = await SeedCamerasAsync(db, sites, DateTime.UtcNow, logger);
+        var pilots = await SeedPilotsAsync(db, sites, DateTime.UtcNow, logger);
 
         sw.Stop();
         logger.LogInformation(
             "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs, "
-          + "{Studies} studies, {Cameras} camera sources in {Sec:N1}s.",
-            sites.Count, rows, runs, studies, cameras, sw.Elapsed.TotalSeconds);
+          + "{Studies} studies, {Cameras} camera sources, {Pilots} pilots in {Sec:N1}s.",
+            sites.Count, rows, runs, studies, cameras, pilots, sw.Elapsed.TotalSeconds);
     }
 
     /// <summary>
@@ -253,6 +254,46 @@ public static class DataSeeder
                     Note = "Shared under a data-sharing agreement with Seattle DOT.",
                     RegisteredUtc = now.AddMonths(-4) },
 
+            // --- Harborview Properties: a security estate, offered for a pilot ---
+            // Every one of these was bought so a guard could look at it. None of
+            // them can count anything, which is the point.
+            new() { CustomerId = Cust("Harborview Properties"), SiteId = SiteId("Dockside Surface Lot"),
+                    Label = "HVP-DOME-01", Location = "Dockside lot, corner dome",
+                    Operator = "Harborview Security",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 12, Codec = "H.264",
+                    SceneWidthM = 45, View = CameraView.Oblique, IsPtz = true, NightCapable = true,
+                    Status = CameraSourceStatus.Proposed,
+                    Note = "Guards pan this across the lot through the shift.",
+                    RegisteredUtc = now.AddDays(-23) },
+
+            new() { CustomerId = Cust("Harborview Properties"), SiteId = SiteId("Harborview Center Garage"),
+                    Label = "HVP-DOME-04", Location = "Garage entrance dome",
+                    Operator = "Harborview Security",
+                    WidthPx = 1280, HeightPx = 720, Fps = 12, Codec = "H.264",
+                    SceneWidthM = 30, View = CameraView.Oblique, IsPtz = true, NightCapable = true,
+                    Status = CameraSourceStatus.Proposed,
+                    Note = "", RegisteredUtc = now.AddDays(-23) },
+
+            new() { CustomerId = Cust("Harborview Properties"),
+                    Label = "HVP-FOY-02", Location = "Forecourt and approach, foyer glass, eye level",
+                    Operator = "Harborview Security",
+                    WidthPx = 704, HeightPx = 480, Fps = 10, Codec = "MPEG-4",
+                    SceneWidthM = 95, View = CameraView.StreetLevel, IsPtz = false, NightCapable = false,
+                    Status = CameraSourceStatus.Proposed,
+                    Note = "Analogue-era encoder, shooting out through glass at head height "
+                         + "across the forecourt and the approach road.",
+                    RegisteredUtc = now.AddDays(-23) },
+
+            // --- Crestline Outdoor Media: one camera, sold against before it was assessed ---
+            new() { CustomerId = Cust("Crestline Outdoor Media"), SiteId = SiteId("Airport Way Spectacular"),
+                    Label = "CRE-AW-01", Location = "Airport Way gantry, facing the approach",
+                    Operator = "Crestline Outdoor Media",
+                    WidthPx = 1920, HeightPx = 1080, Fps = 15, Codec = "H.264",
+                    SceneWidthM = 62, View = CameraView.Oblique, IsPtz = false, NightCapable = true,
+                    Status = CameraSourceStatus.Processing,
+                    Note = "Mounted for the hoarding, not for the road.",
+                    RegisteredUtc = now.AddDays(-54) },
+
             new() { CustomerId = puget,
                     Label = "PSR-DT-142", Location = "3rd Ave transit spine",
                     Operator = "Seattle DOT",
@@ -268,6 +309,137 @@ public static class DataSeeder
 
         logger.LogInformation("Gatevio: seeded {Count} camera sources.", cams.Count);
         return cams.Count;
+    }
+
+    /// <summary>
+    /// Paid evaluations in progress.
+    ///
+    /// One of these deliberately cannot be delivered. A demo in which every
+    /// prospect converts would hide the single most expensive mistake available
+    /// to this business — taking a fee for measurement the customer's cameras
+    /// cannot produce — and hiding it is the opposite of what the product is for.
+    /// </summary>
+    static async Task<int> SeedPilotsAsync(GatevioDb db, List<Site> sites, DateTime now, ILogger logger)
+    {
+        var byName = sites.ToDictionary(s => s.Name);
+        int? SiteId(string n) => byName.TryGetValue(n, out var s) ? s.Id : null;
+
+        var customers = await db.Customers.ToDictionaryAsync(c => c.Name);
+        var camerasByLabel = await db.CameraSources.ToDictionaryAsync(c => c.Label, c => c.Id);
+        int? CameraId(string label) => camerasByLabel.TryGetValue(label, out var id) ? id : null;
+
+        var pilots = new List<Pilot>
+        {
+            // Healthy: the estate carries what was asked for.
+            new()
+            {
+                CustomerId = customers["Marion County Public Works"].Id,
+                Title = "SR-22 corridor baseline before the junction scheme",
+                Contact = "Luis Arreola",
+                StartedUtc = now.AddDays(-31),
+                DecisionDueUtc = now.AddDays(17),
+                Stage = PilotStage.Validation,
+                Outcome = PilotOutcome.Open,
+                FeeEur = 3_500m,
+                Note = "Four weeks of their own ITS feed. They want the before window "
+                     + "in place before the works start in the spring.",
+                Goals =
+                [
+                    new() { Output = CameraOutput.VolumeCounts, SiteId = SiteId("SR-22 @ Cordon Rd"),
+                            Description = "Daily volume both approaches, by day of week" },
+                    new() { Output = CameraOutput.ClassSplit, SiteId = SiteId("SR-22 @ Cordon Rd"),
+                            Description = "HGV share — the case for the scheme rests on it" },
+                    new() { Output = CameraOutput.TurningMovements, SiteId = SiteId("SR-22 @ Cordon Rd"),
+                            Description = "Turning counts for the signal model" }
+                ]
+            },
+
+            // Mixed: most of it works, one goal does not. This is the common case
+            // and the one that needs a conversation rather than a refusal.
+            new()
+            {
+                CustomerId = customers["Puget Metro MPO"].Id,
+                Title = "Downtown active travel baseline",
+                Contact = "Ingrid Sato",
+                StartedUtc = now.AddDays(-12),
+                DecisionDueUtc = now.AddDays(44),
+                Stage = PilotStage.EstateReview,
+                Outcome = PilotOutcome.Open,
+                FeeEur = 4_200m,
+                Note = "Shared under their data-sharing agreement with Seattle DOT. "
+                     + "They have asked for conflict analysis on the transit spine, "
+                     + "which the bandwidth-capped feed cannot carry.",
+                Goals =
+                [
+                    new() { Output = CameraOutput.VolumeCounts, SiteId = SiteId("Pike St & 4th Ave"),
+                            Description = "All-mode volume at the Pike St crossing" },
+                    new() { Output = CameraOutput.ActiveModes, SiteId = SiteId("Pike St & 4th Ave"),
+                            Description = "Walking and cycling split, separated" },
+                    new() { Output = CameraOutput.ConflictAnalysis,
+                            CameraSourceId = CameraId("PSR-DT-142"),
+                            Description = "Conflicts on the 3rd Ave transit spine" }
+                ]
+            },
+
+            // Refused. The whole estate offered is pan-tilt-zoom and a scenic
+            // webcam; nothing asked for can be produced from it.
+            new()
+            {
+                CustomerId = customers["Harborview Properties"].Id,
+                Title = "Forecourt and approach counts from existing security CCTV",
+                Contact = "Priya Raman",
+                StartedUtc = now.AddDays(-23),
+                DecisionDueUtc = now.AddDays(-2),
+                Stage = PilotStage.Decided,
+                Outcome = PilotOutcome.NotFeasible,
+                FeeEur = 2_000m,
+                Note = "Refused before invoicing. Two of the three are security domes an "
+                     + "operator moves through the shift; the third is an analogue encoder "
+                     + "covering 95 m of forecourt at head height. Told them which fixed "
+                     + "mounting would change the answer; they are costing it.",
+                Goals =
+                [
+                    new() { Output = CameraOutput.VolumeCounts,
+                            Description = "Vehicles entering the forecourt by hour" },
+                    new() { Output = CameraOutput.ClassSplit,
+                            Description = "Delivery vehicles against visitors" }
+                ]
+            },
+
+            // Sold, and part of it cannot be delivered. Closed before the camera
+            // assessment existed, which is exactly how this happens in practice:
+            // the scope was agreed in a meeting and never checked against a feed.
+            // Surfacing it late is bad; never surfacing it is how a reference
+            // turns negative.
+            new()
+            {
+                CustomerId = customers["Crestline Outdoor Media"].Id,
+                Title = "Airport Way audience and approach measurement",
+                Contact = "Marcus Bell",
+                StartedUtc = now.AddDays(-54),
+                DecisionDueUtc = now.AddDays(-9),
+                Stage = PilotStage.Decided,
+                Outcome = PilotOutcome.Converted,
+                FeeEur = 2_800m,
+                Note = "Agreed before we assessed the gantry camera. Conflict analysis "
+                     + "went into the scope on the call and nobody checked the frame rate.",
+                Goals =
+                [
+                    new() { Output = CameraOutput.VolumeCounts, SiteId = SiteId("Airport Way Spectacular"),
+                            Description = "Vehicles passing the hoarding, by hour" },
+                    new() { Output = CameraOutput.ClassSplit, SiteId = SiteId("Airport Way Spectacular"),
+                            Description = "Vehicle mix, for the audience model" },
+                    new() { Output = CameraOutput.ConflictAnalysis, SiteId = SiteId("Airport Way Spectacular"),
+                            Description = "Conflicts at the slip road — added on the call" }
+                ]
+            }
+        };
+
+        db.Pilots.AddRange(pilots);
+        await db.SaveChangesAsync();
+
+        logger.LogInformation("Gatevio: seeded {Count} pilots.", pilots.Count);
+        return pilots.Count;
     }
 
     /// <summary>Creates the study records that evaluate the seeded interventions.</summary>

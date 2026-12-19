@@ -64,6 +64,43 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Pilots
+
+This market buys through a short paid evaluation: a few thousand euros and six to
+ten weeks on CCTV the authority already owns. It takes the hardware out of the
+first conversation and ends in the reference the next sale needs. The trap is
+that most municipal cameras were bought so a person could watch a junction, not
+so a machine could count one — and a fee taken for measurement the estate cannot
+produce buys a *failed* reference, which is worth less than no reference at all.
+
+So `/pilots` decides feasibility mechanically, before an invoice exists. A pilot
+goal is stated in the same vocabulary the camera assessment uses (`CameraOutput`),
+which is the whole reason it can be decided from thresholds rather than promised
+in a meeting. Each goal is matched to the narrowest source it names:
+
+| Goal names | Judged against |
+|---|---|
+| A camera | that camera alone |
+| A site | the cameras at that site |
+| Neither | anything in the estate |
+
+Most pilot locations are not sites yet — that is what a pilot is for — so without
+the camera binding a goal pinned to a weak feed would be assessed against the
+customer's best camera somewhere else and come back deliverable. That is exactly
+the promise a pilot exists to avoid making.
+
+Where a goal fails, the page gives the reason per camera with the number in it
+("7.4 px per metre of scene; 8 needed to track a vehicle"), not "not possible".
+The customer may own a better camera they did not think to offer, and the reason
+is what tells them which one to look for.
+
+The page also checks the recorded outcome against the cameras and says so when
+they disagree. A pilot refused as undeliverable whose goals now assess as
+deliverable is revenue left on the table. A pilot *sold* with goals the estate
+cannot carry is a commitment that will be broken on the first delivery date —
+stated first and in stronger words, because it is the failure this whole feature
+exists to prevent.
+
 ## Surrogate safety
 
 The reporting a European city owes under Implementing Regulation (EU) 2026/1554

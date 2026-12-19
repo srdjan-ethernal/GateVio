@@ -260,6 +260,22 @@ public class ReportRun
 
 // --- camera sources --------------------------------------------------------
 
+/// <summary>
+/// The things this product sells off a camera, and therefore the things a
+/// customer can ask a pilot to produce. Each is assessed separately, because a
+/// camera good enough to count vehicles is routinely not good enough to tell
+/// walking from cycling.
+///
+/// It lives here rather than beside the assessment logic because it is shared
+/// vocabulary: the camera assessment states what a source can carry and a pilot
+/// goal states what the customer wants, in the same terms. That is what lets
+/// feasibility be decided mechanically instead of promised in a meeting.
+/// </summary>
+public enum CameraOutput
+{
+    VolumeCounts, ClassSplit, ActiveModes, SpeedProfile, TurningMovements, ConflictAnalysis
+}
+
 /// <summary>How the camera sees the scene. Geometry decides what can be measured.</summary>
 public enum CameraView
 {
@@ -336,6 +352,90 @@ public class CameraSource
 
     /// <summary>Pixels across one metre of scene. The single most useful number here.</summary>
     public double PixelsPerMetre => SceneWidthM > 0 ? WidthPx / SceneWidthM : 0;
+}
+
+// --- pilots ----------------------------------------------------------------
+
+/// <summary>Where a paid evaluation has got to.</summary>
+public enum PilotStage
+{
+    Enquiry, EstateReview, FootageReceived, Processing, Validation, Findings, Decided
+}
+
+public enum PilotOutcome
+{
+    Open,
+    Converted,
+    Declined,
+    /// <summary>
+    /// Stopped by us, not by them. A pilot whose cameras cannot carry what the
+    /// customer asked to measure is refused before money changes hands — taking
+    /// the fee and discovering it afterwards sells a failure and costs the
+    /// reference that the fee was really for.
+    /// </summary>
+    NotFeasible
+}
+
+/// <summary>
+/// A paid evaluation on a customer's own cameras, before any subscription.
+///
+/// This is the shape the market actually buys in: a few thousand euros and six
+/// to ten weeks to find out whether the existing estate can produce the numbers
+/// the authority needs, with the accuracy stated. It is also the only point in
+/// the relationship where saying no is cheap, which is why the feasibility check
+/// lives here rather than in a post-sale support ticket.
+/// </summary>
+public class Pilot
+{
+    public int Id { get; set; }
+    public int CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
+    public string Title { get; set; } = "";
+    public string Contact { get; set; } = "";
+    public DateTime StartedUtc { get; set; }
+    public DateTime? DecisionDueUtc { get; set; }
+
+    public PilotStage Stage { get; set; }
+    public PilotOutcome Outcome { get; set; }
+
+    /// <summary>Agreed fee in euros. The market range is roughly 2,000–5,000.</summary>
+    public decimal FeeEur { get; set; }
+    public string Note { get; set; } = "";
+
+    public List<PilotGoal> Goals { get; set; } = new();
+}
+
+/// <summary>
+/// One thing the customer wants to know, expressed in the same vocabulary the
+/// camera assessment uses. That shared vocabulary is what lets feasibility be
+/// decided mechanically instead of being promised in a meeting.
+/// </summary>
+public class PilotGoal
+{
+    public int Id { get; set; }
+    public int PilotId { get; set; }
+    public Pilot? Pilot { get; set; }
+
+    public CameraOutput Output { get; set; }
+    public string Description { get; set; } = "";
+
+    /// <summary>Where it must be measured, when the customer has named a site.</summary>
+    public int? SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    /// <summary>
+    /// The one camera this goal has to be met from, when the customer named a
+    /// place that is not a site yet.
+    ///
+    /// Most pilot locations are not sites: the whole point of a pilot is that
+    /// nothing has been set up there. Without this, a goal pinned to a weak feed
+    /// would be assessed against the customer's best camera somewhere else and
+    /// come back deliverable — which is exactly the promise a pilot exists to
+    /// avoid making.
+    /// </summary>
+    public int? CameraSourceId { get; set; }
+    public CameraSource? CameraSource { get; set; }
 }
 
 // --- before/after studies --------------------------------------------------

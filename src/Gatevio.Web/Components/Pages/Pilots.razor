@@ -1,0 +1,160 @@
+@page "/pilots"
+@inject PilotService PilotSvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Pilots</PageTitle>
+<PageHeader Title="Pilots"
+            Subtitle="Paid evaluations on a customer's own cameras, before any subscription" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>The question a pilot exists to answer is whether to say no.</strong>
+        A few thousand euros and six to ten weeks on CCTV the authority already owns is how
+        this market buys, and it ends in the reference the next sale needs. It only works if
+        the estate can carry what was asked for — so every goal is checked against the cameras
+        offered before an invoice exists. A fee taken for measurement those cameras cannot
+        produce buys a failed reference, which is worth less than no reference at all.
+    </div>
+
+    @if (_loading)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else if (_pilots.Count == 0)
+    {
+        <div class="card"><div class="viz-empty">No pilots.</div></div>
+    }
+    else
+    {
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Pilots</div>
+                <div class="tile-value">@_pilots.Count</div>
+                <div class="tile-foot">@_open open · @_pilots.Count(p => p.Pilot.Outcome != PilotOutcome.Open) closed</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Fees in play</div>
+                <div class="tile-value">€@_openFees.ToString("N0")</div>
+                <div class="tile-foot">Across the open pilots</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Goals we can deliver</div>
+                <div class="tile-value">
+                    @_pilots.Sum(p => p.Deliverable + p.Qualified)<span class="tile-unit"> / @_pilots.Sum(p => p.Goals.Count)</span>
+                </div>
+                <div class="tile-foot">@_pilots.Sum(p => p.Blocked) beyond the cameras offered</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Needs attention</div>
+                <div class="tile-value">@(_pilots.Count(p => p.ShouldRefuse || p.OutcomeContradiction is not null))</div>
+                <div class="tile-foot">
+                    @_pilots.Count(p => p.NeedsConversation) need a scope conversation ·
+                    @_pilots.Count(p => p.OutcomeContradiction is not null) disagree with the cameras
+                </div>
+            </div>
+        </div>
+
+        @foreach (var v in _pilots)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">
+                        <a href="/pilots/@v.Pilot.Id">@v.Pilot.Title</a>
+                    </h2>
+                    <span class="card-note">
+                        @v.Pilot.Customer?.Name · €@v.Pilot.FeeEur.ToString("N0") ·
+                        started @SiteClock.ToLocal(v.Pilot.StartedUtc).ToString("d MMM yyyy")
+                    </span>
+                </div>
+
+                <div class="pack-row" style="align-items:flex-start">
+                    <div style="flex:1">
+                        <p style="margin-bottom:10px">
+                            <span class="vbadge badge-part">@PilotService.StageLabel(v.Pilot.Stage)</span>
+                            <span class="vbadge @OutcomeClass(v.Pilot.Outcome)" style="margin-left:6px">
+                                @PilotService.OutcomeLabel(v.Pilot.Outcome)
+                            </span>
+                            @if (v.Pilot.DecisionDueUtc is DateTime due && v.Pilot.Outcome == PilotOutcome.Open)
+                            {
+                                var days = (int)(SiteClock.ToLocal(due).Date - SiteClock.TodayLocal).TotalDays;
+                                <span class="small muted" style="margin-left:8px">
+                                    decision @(days >= 0 ? $"in {days} days" : $"{-days} days overdue")
+                                </span>
+                            }
+                        </p>
+                        <p>@v.Pilot.Note</p>
+                    </div>
+                    <div style="flex-shrink:0;text-align:right">
+                        <div class="small muted" style="margin-bottom:6px">
+                            @v.CamerasOffered camera(s) offered
+                        </div>
+                        <div>
+                            @if (v.Deliverable + v.Qualified > 0)
+                            {
+                                <span class="vbadge badge-ok">@(v.Deliverable + v.Qualified) deliverable</span>
+                            }
+                            @if (v.Blocked > 0)
+                            {
+                                <span class="vbadge badge-alert" style="margin-left:6px">@v.Blocked blocked</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                @if (v.OutcomeContradiction is string clash)
+                {
+                    <p class="card-foot warn-text">
+                        <strong>Recorded outcome disagrees with the cameras.</strong> @clash
+                        <a href="/pilots/@v.Pilot.Id">See the goals →</a>
+                    </p>
+                }
+                else if (v.ShouldRefuse)
+                {
+                    <p class="card-foot warn-text">
+                        <strong>Nothing asked for can be produced from these cameras.</strong>
+                        This pilot should be refused rather than priced.
+                        <a href="/pilots/@v.Pilot.Id">See why, per goal →</a>
+                    </p>
+                }
+                else if (v.NeedsConversation)
+                {
+                    <p class="card-foot">
+                        <span class="warn-text">Part of the scope is out of reach of the estate.</span>
+                        Narrow it or change the source before quoting.
+                        <a href="/pilots/@v.Pilot.Id">See which goal, and why →</a>
+                    </p>
+                }
+                else
+                {
+                    <p class="card-foot">
+                        <a href="/pilots/@v.Pilot.Id">Goals, feasibility and sources →</a>
+                    </p>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    bool _loading = true;
+    List<PilotView> _pilots = new();
+    int _open;
+    decimal _openFees;
+
+    static string OutcomeClass(PilotOutcome o) => o switch
+    {
+        PilotOutcome.Converted => "badge-ok",
+        PilotOutcome.NotFeasible => "badge-alert",
+        PilotOutcome.Declined => "badge-warn",
+        _ => "badge-none"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _pilots = await PilotSvc.GetAllAsync(Tenant.CustomerId);
+        _open = _pilots.Count(p => p.Pilot.Outcome == PilotOutcome.Open);
+        _openFees = _pilots.Where(p => p.Pilot.Outcome == PilotOutcome.Open).Sum(p => p.Pilot.FeeEur);
+        _loading = false;
+    }
+}

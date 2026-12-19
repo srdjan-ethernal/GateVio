@@ -2,12 +2,6 @@ using Gatevio.Web.Data;
 
 namespace Gatevio.Web.Services;
 
-/// <summary>The things this product sells off a camera. Each is assessed separately.</summary>
-public enum CameraOutput
-{
-    VolumeCounts, ClassSplit, ActiveModes, SpeedProfile, TurningMovements, ConflictAnalysis
-}
-
 public record OutputVerdict(CameraOutput Output, bool Supported, List<string> Blockers);
 
 public record CameraVerdict(

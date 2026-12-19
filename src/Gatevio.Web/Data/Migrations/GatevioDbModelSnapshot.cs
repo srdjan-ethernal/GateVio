@@ -336,6 +336,83 @@ namespace Gatevio.Web.Data.Migrations
                     b.ToTable("ParkingSessions");
                 });
 
+            modelBuilder.Entity("Gatevio.Web.Data.Pilot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Contact")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("DecisionDueUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("FeeEur")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Stage")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId");
+
+                    b.ToTable("Pilots");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.PilotGoal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("CameraSourceId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Output")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PilotId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SiteId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CameraSourceId");
+
+                    b.HasIndex("PilotId");
+
+                    b.HasIndex("SiteId");
+
+                    b.ToTable("PilotGoals");
+                });
+
             modelBuilder.Entity("Gatevio.Web.Data.ReportRun", b =>
                 {
                     b.Property<int>("Id")
@@ -726,6 +803,42 @@ namespace Gatevio.Web.Data.Migrations
                     b.Navigation("Site");
                 });
 
+            modelBuilder.Entity("Gatevio.Web.Data.Pilot", b =>
+                {
+                    b.HasOne("Gatevio.Web.Data.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.PilotGoal", b =>
+                {
+                    b.HasOne("Gatevio.Web.Data.CameraSource", "CameraSource")
+                        .WithMany()
+                        .HasForeignKey("CameraSourceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Gatevio.Web.Data.Pilot", "Pilot")
+                        .WithMany("Goals")
+                        .HasForeignKey("PilotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Gatevio.Web.Data.Site", "Site")
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("CameraSource");
+
+                    b.Navigation("Pilot");
+
+                    b.Navigation("Site");
+                });
+
             modelBuilder.Entity("Gatevio.Web.Data.Sensor", b =>
                 {
                     b.HasOne("Gatevio.Web.Data.Site", "Site")
@@ -804,6 +917,11 @@ namespace Gatevio.Web.Data.Migrations
                     b.Navigation("Sites");
 
                     b.Navigation("Subscriptions");
+                });
+
+            modelBuilder.Entity("Gatevio.Web.Data.Pilot", b =>
+                {
+                    b.Navigation("Goals");
                 });
 
             modelBuilder.Entity("Gatevio.Web.Data.Site", b =>

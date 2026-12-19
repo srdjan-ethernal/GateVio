@@ -1,0 +1,218 @@
+@page "/pilots/{Id:int}"
+@inject PilotService PilotSvc
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · @(_v?.Pilot.Title ?? "Pilot")</PageTitle>
+
+@if (_notFound)
+{
+    <PageHeader Title="Pilot not found" Subtitle="No pilot with that reference is available to your account" />
+    <div class="content"><div class="card"><div class="viz-empty">Pilot not found.</div></div></div>
+}
+else if (_v is null)
+{
+    <div class="content"><div class="viz-empty">Loading…</div></div>
+}
+else
+{
+    var v = _v;
+    var p = v.Pilot;
+
+    <PageHeader Title="@p.Title" Subtitle="@($"{p.Customer?.Name} · {p.Contact}")" />
+
+    <div class="content">
+        @if (v.OutcomeContradiction is string clash)
+        {
+            <div class="note halt mb16">
+                <strong>The recorded outcome disagrees with what the cameras can do.</strong>
+                @clash
+            </div>
+        }
+        else if (v.ShouldRefuse)
+        {
+            <div class="note halt mb16">
+                <strong>Refuse this pilot.</strong> None of the goals below can be produced from
+                the cameras offered. Pricing it would be selling a result we already know we
+                cannot deliver, and the reference it was meant to earn would be a negative one.
+                Tell them what would change the answer — the reasons per camera are in the table.
+            </div>
+        }
+        else if (v.NeedsConversation)
+        {
+            <div class="note mb16">
+                <strong>@v.Blocked of @v.Goals.Count goals are beyond the cameras offered.</strong>
+                Narrow the scope or change the source before quoting. Agreeing to all of it and
+                explaining later is how a pilot turns into a dispute.
+            </div>
+        }
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Stage</div>
+                <div class="tile-value" style="font-size:22px">@PilotService.StageLabel(p.Stage)</div>
+                <div class="tile-foot">@PilotService.OutcomeLabel(p.Outcome)</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Fee</div>
+                <div class="tile-value">€@p.FeeEur.ToString("N0")</div>
+                <div class="tile-foot">
+                    @if (p.DecisionDueUtc is DateTime due)
+                    {
+                        <span>decision due @SiteClock.ToLocal(due).ToString("d MMM yyyy")</span>
+                    }
+                    else
+                    {
+                        <span>no decision date set</span>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Goals deliverable</div>
+                <div class="tile-value">
+                    @(v.Deliverable + v.Qualified)<span class="tile-unit"> / @v.Goals.Count</span>
+                </div>
+                <div class="tile-foot">@v.Qualified carry a stated limit</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Cameras offered</div>
+                <div class="tile-value">@v.CamerasOffered</div>
+                <div class="tile-foot"><a href="/cameras">Full estate assessment →</a></div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What they asked for, and whether we can produce it</h2>
+                <span class="card-note">Decided from the camera assessment, not from a meeting</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Goal</th><th>Output</th><th>Source</th><th>Verdict</th><th>Why</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var g in v.Goals)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@g.Goal.Description</strong>
+                                <br><span class="small muted">@Where(g)</span>
+                            </td>
+                            <td class="small">@CameraAssessment.Label(g.Goal.Output)</td>
+                            <td class="small">
+                                @if (g.Best is not null)
+                                {
+                                    <a href="/cameras/@g.Best.Camera.Id">@g.Best.Camera.Label</a>
+                                    <br>
+                                    <span class="muted">
+                                        @g.Best.Camera.PixelsPerMetre.ToString("N1") px/m ·
+                                        @g.Best.Camera.Fps.ToString("N0") fps
+                                    </span>
+                                }
+                                else if (g.Candidates.Count > 0)
+                                {
+                                    <span class="muted">@g.Candidates.Count considered, none able</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td>
+                                <span class="vbadge @FeasClass(g.Feasibility)">
+                                    @PilotService.FeasibilityLabel(g.Feasibility)
+                                </span>
+                            </td>
+                            <td class="small muted">
+                                @if (g.Reasons.Count == 0)
+                                {
+                                    <span>Meets every stated threshold.</span>
+                                }
+                                else
+                                {
+                                    <ul class="blockers">
+                                        @foreach (var reason in g.Reasons)
+                                        {
+                                            <li>@reason</li>
+                                        }
+                                    </ul>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="card-foot">
+                A goal pinned to one camera is judged on that camera; one tied to a site, on the
+                cameras there; one tied to neither, on anything in the estate. Most pilot
+                locations are not sites yet, which is the whole point of a pilot — so a goal
+                pinned to a weak feed is not quietly assessed against a better camera somewhere
+                else and reported as deliverable.
+            </p>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(p.Note))
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">Note</h2>
+                    <span class="card-note">Started @SiteClock.ToLocal(p.StartedUtc).ToString("d MMMM yyyy")</span>
+                </div>
+                <div class="method"><p>@p.Note</p></div>
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What a pilot has to end with</h2>
+                <span class="card-note">The deliverable, not the demo</span>
+            </div>
+            <div class="method">
+                <p>
+                    A pilot that ends in a screen has proved nothing that survives the meeting.
+                    It ends in validation against a hand count on the customer's own footage,
+                    with the error band stated per road-user class, and in an
+                    <a href="/studies">evidence pack</a> they can take away — the figures, the
+                    grounds on which they could be challenged, and the daily series underneath
+                    so anyone can recompute them.
+                </p>
+                <p>
+                    That is the thing the fee actually buys, and the reason to run pilots at all:
+                    no independent head-to-head accuracy benchmark exists anywhere in this
+                    sector. Every published accuracy figure in the market is the vendor's own,
+                    with no stated method and no error bars. A customer who has watched us
+                    measure our own error on their cameras has seen something they cannot get
+                    from anyone else's brochure.
+                </p>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    PilotView? _v;
+    bool _notFound;
+
+    static string Where(GoalAssessment g) =>
+        g.Goal.CameraSource is not null ? $"on {g.Goal.CameraSource.Label} — {g.Goal.CameraSource.Location}"
+      : g.Goal.Site is not null ? $"at {g.Goal.Site.Name}"
+      : "location not yet fixed";
+
+    static string FeasClass(GoalFeasibility f) => f switch
+    {
+        GoalFeasibility.Deliverable => "badge-ok",
+        GoalFeasibility.Qualified => "badge-part",
+        GoalFeasibility.NotDeliverable => "badge-alert",
+        _ => "badge-none"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _v = await PilotSvc.GetAsync(Id, Tenant.CustomerId);
+        _notFound = _v is null;
+    }
+}

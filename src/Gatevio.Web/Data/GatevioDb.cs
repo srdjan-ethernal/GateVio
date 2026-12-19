@@ -19,6 +19,8 @@ public class GatevioDb : DbContext
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
     public DbSet<CameraSource> CameraSources => Set<CameraSource>();
+    public DbSet<Pilot> Pilots => Set<Pilot>();
+    public DbSet<PilotGoal> PilotGoals => Set<PilotGoal>();
     public DbSet<Study> Studies => Set<Study>();
     public DbSet<ValidationRun> ValidationRuns => Set<ValidationRun>();
     public DbSet<ValidationCount> ValidationCounts => Set<ValidationCount>();
@@ -67,6 +69,24 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Site).WithMany()
             .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
         b.Entity<CameraSource>().HasIndex(x => x.CustomerId);
+
+        b.Entity<Pilot>()
+            .HasOne(x => x.Customer).WithMany()
+            .HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Pilot>().HasIndex(x => x.CustomerId);
+        b.Entity<Pilot>().Property(x => x.FeeEur).HasPrecision(10, 2);
+
+        b.Entity<PilotGoal>()
+            .HasOne(x => x.Pilot).WithMany(p => p.Goals)
+            .HasForeignKey(x => x.PilotId).OnDelete(DeleteBehavior.Cascade);
+        // A goal outlives the site it named: dropping the site must not silently
+        // delete what the customer asked to have measured.
+        b.Entity<PilotGoal>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<PilotGoal>()
+            .HasOne(x => x.CameraSource).WithMany()
+            .HasForeignKey(x => x.CameraSourceId).OnDelete(DeleteBehavior.SetNull);
 
         b.Entity<Study>()
             .HasOne(x => x.Site).WithMany()

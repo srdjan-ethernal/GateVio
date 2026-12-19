@@ -34,6 +34,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<Tenant>();
 builder.Services.AddScoped<AccuracyService>();
 builder.Services.AddScoped<CameraService>();
+builder.Services.AddScoped<PilotService>();
 builder.Services.AddScoped<StudyService>(sp => new StudyService(
     connectionString, sp.GetRequiredService<IDbContextFactory<GatevioDb>>()));
 builder.Services.AddScoped<EvidencePack>();
