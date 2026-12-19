@@ -40,6 +40,7 @@ builder.Services.AddScoped<DataProtection>(_ => new DataProtection(connectionStr
 builder.Services.AddScoped<StudyService>(sp => new StudyService(
     connectionString, sp.GetRequiredService<IDbContextFactory<GatevioDb>>()));
 builder.Services.AddScoped<EvidencePack>();
+builder.Services.AddScoped<ChangeWatch>();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 

@@ -1,0 +1,208 @@
+@page "/watch"
+@inject ChangeWatch Watcher
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · What changed</PageTitle>
+<PageHeader Title="What changed"
+            Subtitle="Sites nobody was watching, where the numbers moved on their own" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>A before/after study asks whether the thing you built worked. This asks the
+        question that pays for measuring continuously at all.</strong>
+        A city has dozens of locations and looks at three. The last @ChangeWatch.RecentDays days
+        at every site are compared against the @ChangeWatch.BaselineDays before them, and only
+        what survives a correction for having asked many times is raised.
+    </div>
+
+    @if (_r is null)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else
+    {
+        var r = _r;
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Worth a look</div>
+                <div class="tile-value">@r.SitesFlagged</div>
+                <div class="tile-foot">@r.Flagged.Count metric(s) across them</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Comparisons made</div>
+                <div class="tile-value">@r.TestsRun</div>
+                <div class="tile-foot">
+                    @if (r.Skipped.Count == 0)
+                    {
+                        <text>Every site tested</text>
+                    }
+                    else
+                    {
+                        <text>@r.Skipped.Count site(s) not tested — reasons below</text>
+                    }
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Without the correction</div>
+                <div class="tile-value">@r.UncorrectedCount</div>
+                <div class="tile-foot">Would have been raised by testing each alone at 95%</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Expected to be noise</div>
+                <div class="tile-value">@r.ExpectedFalse.ToString("N1")</div>
+                <div class="tile-foot">Of those raised, at q = @r.Q.ToString("0.00")</div>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Raised</h2>
+                <span class="card-note">
+                    @if (r.Threshold is double t)
+                    {
+                        <text>p at or below @t.ToString("G3") survives the correction</text>
+                    }
+                    else
+                    {
+                        <text>Nothing survived the correction</text>
+                    }
+                </span>
+            </div>
+
+            @if (r.Flagged.Count == 0)
+            {
+                <div class="viz-empty">
+                    Nothing to look at. @r.TestsRun comparisons, none of them beyond what
+                    @ChangeWatch.RecentDays days of ordinary week-to-week variation produces.
+                </div>
+            }
+            else
+            {
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Site</th><th>Metric</th>
+                            <th class="num">Was</th><th class="num">Now</th>
+                            <th class="num">Change</th><th>95% interval</th><th class="num">p</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var c in r.Flagged)
+                        {
+                            <tr>
+                                <td><a href="/sites/@c.Site.Id"><strong>@c.Site.Name</strong></a></td>
+                                <td class="small">@StudyService.Label(c.Metric)</td>
+                                <td class="num">@c.BaselineMean.ToString("N1")</td>
+                                <td class="num">@c.RecentMean.ToString("N1")</td>
+                                <td class="num"><strong>@Signed(c.Change.Value)</strong></td>
+                                <td class="small muted">
+                                    @Signed(c.Change.Low) to @Signed(c.Change.High)
+                                </td>
+                                <td class="num small muted">@c.PValue.ToString("G3")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
+            <p class="card-foot">
+                This is a screening tool and it is tuned to behave like one. About one in ten of
+                the sites above will be noise — that is what q = @r.Q.ToString("0.00") buys, and
+                it is said here rather than buried, because the engineer who drives out to look
+                is entitled to know the rate before they go.
+            </p>
+        </div>
+
+        @if (r.Skipped.Count > 0)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">Not tested, and why</h2>
+                    <span class="card-note">A site left out silently is a site presumed quiet</span>
+                </div>
+                <table class="data">
+                    <thead><tr><th>Site</th><th>Reason</th><th>Detail</th></tr></thead>
+                    <tbody>
+                        @foreach (var s in r.Skipped)
+                        {
+                            <tr>
+                                <td><a href="/sites/@s.Site.Id">@s.Site.Name</a></td>
+                                <td><span class="vbadge @SkipClass(s.Reason)">@SkipLabel(s.Reason)</span></td>
+                                <td class="small muted">@s.Detail</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Why the correction, and which one</h2>
+                <span class="card-note">The difference between a useful alert and a cried wolf</span>
+            </div>
+            <div class="method">
+                <p>
+                    @r.TestsRun comparisons were made this run. Testing each one on its own at
+                    95% would come back positive on about
+                    @((r.TestsRun * 0.05).ToString("N1")) of them from nothing but noise, every
+                    run, whether or not anything had happened. On this data that test flagged
+                    @r.UncorrectedCount, of which @r.Flagged.Count survived the correction and
+                    @(r.UncorrectedCount - r.Flagged.Count) did not. A tool that reports a
+                    handful of false alarms a week is one the customer stops opening, which
+                    costs more than missing a real change would have.
+                </p>
+                <p>
+                    The correction is Benjamini–Hochberg on the false discovery rate, not
+                    Bonferroni on the family-wise error. The distinction is a choice about what
+                    this page is for. Bonferroni holds the chance of <em>any</em> false alarm
+                    below 5% and in exchange misses nearly everything real, which is the right
+                    trade for a confirmatory test and the wrong one for a screen. Controlling the
+                    false discovery rate instead accepts a stated proportion of noise among what
+                    is raised, in return for actually raising things.
+                </p>
+                <p>
+                    Metrics at one site move together — fewer motor vehicles and lower speeds
+                    arrive in the same week — and the procedure holds under exactly that kind of
+                    positive dependence, which is why the whole fleet is corrected as one family
+                    rather than site by site. Correcting per site would defeat the purpose: the
+                    multiplicity being paid for is across the fleet, which is precisely where
+                    nobody is looking.
+                </p>
+                <p>
+                    A day is the unit of observation, so day-of-week effects stay inside the
+                    series instead of being averaged away. That is why a week is the minimum on
+                    each side — traffic differs more between a Tuesday and a Sunday than most
+                    real changes do.
+                </p>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    WatchReport? _r;
+
+    static string Signed(double v) => (v >= 0 ? "+" : "") + v.ToString("N1");
+
+    static string SkipLabel(SkipReason s) => s switch
+    {
+        SkipReason.ModelChanged => "Detector changed",
+        SkipReason.PlannedWork => "Planned work",
+        _ => "Too little data"
+    };
+
+    static string SkipClass(SkipReason s) => s switch
+    {
+        SkipReason.ModelChanged => "badge-alert",
+        SkipReason.PlannedWork => "badge-part",
+        _ => "badge-none"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _r = await Watcher.RunAsync(Tenant.CustomerId);
+    }
+}

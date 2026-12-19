@@ -1077,6 +1077,18 @@ public static class DataSeeder
                     pedMod = spec.PedMod; speedMod = spec.SpeedMod;
                 }
 
+                // An unannounced diversion: a bridge closure elsewhere pushed
+                // traffic onto this county road twelve days ago. Nobody told the
+                // data team, no study records it, and it is the case the change
+                // watch exists to catch — a site the customer was not looking at,
+                // moving on its own. Without one in the seed the page can only
+                // demonstrate that it stays quiet.
+                if (site.Name == "SR-22 @ Cordon Rd" && t >= endUtc.AddDays(-12))
+                {
+                    carMod *= 1.22;
+                    speedMod *= 0.93;   // more traffic on the same road is slower traffic
+                }
+
                 double quarterVolume = peak * demand / 4.0;
 
                 if (site.Kind == SiteKind.ParkingLot)

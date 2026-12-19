@@ -64,6 +64,45 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## What changed
+
+A before/after study asks whether the thing you built worked. `/watch` asks the
+question that pays for measuring continuously in the first place: a city has
+dozens of locations and looks at three, and the product earns its renewal by
+saying which of the others is worth a look this week.
+
+The trap is obvious once stated and almost universally fallen into. Eleven sites
+by six metrics is sixty-six tests; at the usual 5% each, **three come back
+positive every run from noise alone**. A tool that cries wolf three times a week
+is one the customer stops opening, which costs more than missing a real change
+would have.
+
+So the whole fleet is corrected as one family with Benjamini–Hochberg at
+q = 0.10, and the page prints both numbers — what a plain 95% test flagged and
+what survived — because the gap between them is the argument for correcting at
+all and is invisible otherwise. FDR rather than Bonferroni is a deliberate
+choice: Bonferroni is right for a confirmatory test and wrong for a screen, where
+it would miss nearly everything real. About one in ten raised sites will be
+noise, and the page says so, because the engineer who drives out to look is
+entitled to know the rate before they go. Metrics at one site move together, and
+the procedure holds under exactly that positive dependence.
+
+Two kinds of site are excluded rather than tested, and both are named on the page
+— a site left out silently is a site presumed quiet:
+
+- **A recorded intervention covers the window.** That change is explained, not
+  news; it belongs in the before/after study.
+- **The detector changed inside the window.** Any shift is partly the new model,
+  so raising it would send somebody out to look at a junction that never moved.
+  This reuses the model register directly.
+
+`Stats.PValue` needed a real t-distribution, so `Stats` grew a regularised
+incomplete beta by continued fraction and a Lanczos log-gamma. Both are written
+out rather than pulled in: a page that lectures about method should be able to
+say where its own numbers come from. They are exact to twelve decimal places
+against the closed forms at df = 1 and df = 2, and converge on the normal at
+large df.
+
 ## Data protection
 
 An EU authority putting cameras into public space cannot buy anything until it
