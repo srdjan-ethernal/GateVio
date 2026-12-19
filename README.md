@@ -64,6 +64,43 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Data protection
+
+An EU authority putting cameras into public space cannot buy anything until it
+has written a data protection impact assessment — large-scale monitoring of a
+publicly accessible area is one of the cases the GDPR names outright. That
+assessment, not the demo, is the real gate on this market, and what it asks for
+is an inventory rather than a slogan.
+
+`/data-protection` reads the inventory out of the live database on every load:
+what each store holds, its classification, the legal basis, the retention and the
+measured age of the oldest row. A retention policy nobody measures is a sentence
+in a document, not a control.
+
+**Pseudonymous is not anonymous, and the page says so.** Anonymous data falls
+outside the GDPR entirely; pseudonymous data has had the identifiers replaced but
+could still single someone out, and is personal data in full. The parking token
+is a salted rotating hash that cannot be reversed to a plate — but within its
+rotation window it could pick out one vehicle's stays, so it is pseudonymous.
+Calling it anonymous is the easier sentence and the wrong one: a competent DPO
+tests exactly that claim, and a vendor caught making it has lost more than the
+point they were trying to win. Everything else here is a count, which is
+genuinely anonymous, which is why counts carry no retention limit — there is no
+person in them to protect and an authority buying a trend needs years of them.
+
+**Building the page found a real defect in the product.** `VehicleToken` was
+written on every parking row and read by nothing — not the parking page, not the
+analytics, not the API. It exists so the edge unit can match a departure to an
+arrival; once both times are recorded that job is done. Pseudonymous personal
+data kept for no purpose cannot be defended as adequate and relevant to one,
+because there is no longer one. Closed stays are now written without a token, and
+the page offers an operator a purge for the rows that predate the fix. The purge
+is a button rather than a silent job: deletion is irreversible, and the counts it
+reports are what a DPO will be shown.
+
+Customers see their own figures, not the fleet's — they are the ones writing the
+assessment.
+
 ## Model register
 
 Two pages in this product make a claim that fails without this one. The accuracy

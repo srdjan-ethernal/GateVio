@@ -1,0 +1,269 @@
+@page "/data-protection"
+@inject DataProtection Dp
+@inject Tenant Tenant
+
+<PageTitle>Gatevio · Data protection</PageTitle>
+<PageHeader Title="Data protection"
+            Subtitle="What is actually held, on what basis, for how long — measured, not asserted" />
+
+<div class="content">
+    <div class="note mb16">
+        <strong>An authority putting cameras into public space cannot buy anything until it
+        has written a data protection impact assessment.</strong>
+        Large-scale monitoring of a publicly accessible area is one of the cases the GDPR
+        names outright. That assessment, not the demo, is the real gate on this market — and
+        what it asks for is an inventory, not a slogan. Everything on this page is read from
+        the live database each time it loads, so the answers can be checked rather than
+        believed.
+    </div>
+
+    @if (_r is null)
+    {
+        <div class="viz-empty">Loading…</div>
+    }
+    else
+    {
+        var r = _r;
+
+        @if (r.Findings.Count > 0)
+        {
+            <div class="note halt mb16">
+                <strong>@r.Findings.Count finding(s) against data minimisation.</strong>
+                Data is being held that nothing in this product reads. Processing with no
+                purpose cannot be adequate and relevant to one, so there is no argument
+                available for keeping it. Details below.
+            </div>
+        }
+
+        <div class="grid g4">
+            <div class="tile">
+                <div class="tile-label">Stores holding personal data</div>
+                <div class="tile-value">
+                    @r.Stores.Count(s => s.Class != DataClass.None)<span class="tile-unit"> / @r.Stores.Count</span>
+                </div>
+                <div class="tile-foot">
+                    @r.Stores.Count(s => s.Class == DataClass.Pseudonymous) pseudonymous ·
+                    @r.Stores.Count(s => s.Class == DataClass.Personal) directly identifying
+                </div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Rows that are personal data</div>
+                <div class="tile-value">@r.PersonalRows.ToString("N0")</div>
+                <div class="tile-foot">Out of @r.Stores.Sum(s => s.Rows).ToString("N0") in total</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Past stated retention</div>
+                <div class="tile-value">@r.OverRetention</div>
+                <div class="tile-foot">Checked against the data, not the policy document</div>
+            </div>
+            <div class="tile">
+                <div class="tile-label">Minimisation findings</div>
+                <div class="tile-value">@r.Findings.Count</div>
+                <div class="tile-foot">Held but never read</div>
+            </div>
+        </div>
+
+        @if (r.Findings.Count > 0)
+        {
+            <div class="card mt16">
+                <div class="card-head">
+                    <h2 class="card-title">Held, but never read</h2>
+                    <span class="card-note">Article 5(1)(c) — adequate, relevant and limited</span>
+                </div>
+                @foreach (var f in r.Findings)
+                {
+                    <div class="pack-row" style="align-items:flex-start">
+                        <div style="flex:1">
+                            <p style="margin-bottom:6px">
+                                <strong>@f.What</strong>
+                                <span class="small muted"> · @f.Where</span>
+                            </p>
+                            <p class="small">@f.Why</p>
+                            <p class="small muted" style="margin-top:6px">
+                                <strong>Fix:</strong> @f.Fix
+                            </p>
+                        </div>
+                        <div style="flex-shrink:0;text-align:right">
+                            <div class="tile-value" style="font-size:24px">@f.Affected.ToString("N0")</div>
+                            <div class="small muted">rows</div>
+                        </div>
+                    </div>
+                }
+
+                @if (Tenant.IsOperator)
+                {
+                    <div class="pack-row">
+                        <p class="small muted">
+                            Clearing the tokens and deleting anything past its stated retention
+                            cannot be undone. It is a button rather than a silent background job
+                            because the counts it produces are what a data protection officer
+                            will be shown, and an operator should be the one who decided.
+                        </p>
+                        <div class="pack-btns">
+                            <button class="btn btn-primary" @onclick="Enforce" disabled="@_busy">
+                                @(_busy ? "Working…" : "Clear and purge now")
+                            </button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (_done is not null)
+        {
+            <div class="note privacy mt16">
+                <strong>Done.</strong> @_done.Value.TokensCleared.ToString("N0") token(s) cleared,
+                @_done.Value.RowsDeleted.ToString("N0") row(s) deleted past retention.
+            </div>
+        }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What is held</h2>
+                <span class="card-note">Row counts and ages read from the database now</span>
+            </div>
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Store</th><th>Classification</th>
+                        <th class="num">Rows</th><th>Oldest</th><th>Retention</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in r.Stores)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@s.Table</strong>
+                                <br><span class="small muted">@s.Holds</span>
+                            </td>
+                            <td>
+                                <span class="vbadge @ClassBadge(s.Class)">
+                                    @DataProtection.ClassLabel(s.Class)
+                                </span>
+                            </td>
+                            <td class="num">@s.Rows.ToString("N0")</td>
+                            <td class="small muted">
+                                @if (s.OldestUtc is DateTime o)
+                                {
+                                    <text>@SiteClock.ToLocal(o).ToString("d MMM yyyy")<br>@s.AgeDays days</text>
+                                }
+                                else
+                                {
+                                    <text>—</text>
+                                }
+                            </td>
+                            <td class="small">
+                                @if (s.RetentionDays is int d)
+                                {
+                                    <span class="@(s.OverRetention ? "warn-text" : "")">
+                                        @d days@(s.OverRetention ? " — exceeded" : "")
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="muted">No limit</span>
+                                }
+                                <br><span class="muted">@s.RetentionReason</span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Legal basis, per store</h2>
+                <span class="card-note">The answers an assessment asks for</span>
+            </div>
+            <dl class="kv">
+                @foreach (var s in r.Stores)
+                {
+                    <dt>@s.Table</dt>
+                    <dd style="font-weight:400">@s.Basis</dd>
+                }
+            </dl>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Pseudonymous is not anonymous</h2>
+                <span class="card-note">The distinction this market routinely gets wrong</span>
+            </div>
+            <div class="method">
+                <p>
+                    Anonymous data is data from which nobody can be singled out, and it falls
+                    outside the GDPR altogether. Pseudonymous data has had the identifiers
+                    replaced but could still single someone out, and it is personal data in
+                    full, with every obligation attached.
+                </p>
+                <p>
+                    The parking token is pseudonymous, not anonymous. It is a salted rotating
+                    hash and cannot be reversed to a plate, but within its rotation window it
+                    could pick out one vehicle's stays, and that is enough. Describing it as
+                    anonymous would be the easier sentence and the wrong one: a competent data
+                    protection officer tests exactly this claim, and a vendor caught making it
+                    has lost more than the point they were trying to win.
+                </p>
+                <p>
+                    Everything else this product stores is a count. Counts are genuinely
+                    anonymous, which is why they carry no retention limit here — there is no
+                    person in them to protect, and an authority buying a trend needs years of
+                    them. A limit is only honest where there is something to limit.
+                </p>
+            </div>
+        </div>
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">What this product cannot do</h2>
+                <span class="card-note">Enforced in the data model, not in a policy</span>
+            </div>
+            <div class="method">
+                <p>
+                    There is no licence plate anywhere in this schema, and no image or video is
+                    retained: the edge unit classifies a road user in the moment and sends a
+                    count. There is nothing to breach, disclose under a subject access request,
+                    or hand to anyone who asks for footage, because it was never kept.
+                </p>
+                <p>
+                    There is also no violation, citation, fine, penalty or payment entity in the
+                    model at all. That is a deliberate constraint rather than a feature not yet
+                    built: a measurement system that can issue a penalty is a surveillance
+                    system, and gets assessed as one. Keeping the two apart is what lets this be
+                    deployed on a high street without the consultation that the other kind
+                    requires.
+                </p>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    ProtectionReport? _r;
+    bool _busy;
+    (long TokensCleared, long RowsDeleted)? _done;
+
+    static string ClassBadge(DataClass c) => c switch
+    {
+        DataClass.None => "badge-ok",
+        DataClass.Pseudonymous => "badge-part",
+        _ => "badge-alert"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Tenant.EnsureAsync();
+        _r = await Dp.GetAsync(Tenant.CustomerId);
+    }
+
+    async Task Enforce()
+    {
+        if (!Tenant.IsOperator) return;
+        _busy = true;
+        _done = await Dp.EnforceAsync();
+        _r = await Dp.GetAsync(Tenant.CustomerId);
+        _busy = false;
+    }
+}

@@ -1267,9 +1267,24 @@ public static class DataSeeder
                 var enteredUtc = SiteClock.ToUtc(enteredLocal);
                 var exitedUtc = enteredUtc.AddHours(stayHours);
 
+                // The token only has a job while the stay is open: it is how the
+                // edge unit matches a departure to an arrival. Once both times
+                // are recorded nothing reads it again, so a closed stay is written
+                // without one.
+                //
+                // Stays older than a week keep theirs, standing in for rows
+                // written before that was understood. Clearing them is what the
+                // data-protection page's purge is for, and a demo in which the
+                // check never fires would not show that it works.
+                var closed = exitedUtc <= endUtc;
+                var legacy = enteredUtc < endUtc.AddDays(-7);
+                var token = closed && !legacy
+                    ? ""
+                    : $"vt_{Convert.ToHexString(BitConverter.GetBytes(rng.NextInt64()))[..12].ToLowerInvariant()}";
+
                 park.Cmd.Parameters["$s"].Value = site.Id;
                 // Salted rotating token. Deliberately not derived from a plate.
-                park.Cmd.Parameters["$k"].Value = $"vt_{Convert.ToHexString(BitConverter.GetBytes(rng.NextInt64()))[..12].ToLowerInvariant()}";
+                park.Cmd.Parameters["$k"].Value = token;
                 park.Cmd.Parameters["$e"].Value = enteredUtc;
                 park.Cmd.Parameters["$x"].Value = exitedUtc > endUtc ? DBNull.Value : exitedUtc;
                 park.Cmd.Parameters["$t"].Value = tenant ? 1 : 0;
