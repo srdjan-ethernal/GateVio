@@ -57,8 +57,13 @@
                                     <td class="num">
                                         @if (m.Headline is Estimate e && e.Significant)
                                         {
-                                            var good = m.LowerIsBetter ? e.Value < 0 : e.Value > 0;
-                                            <span style="font-weight:650;color:@(good ? "#006c10" : "#a52627")">
+                                            @* No colour where the metric has no agreed intended
+                                               direction: a fall in motor traffic is the aim of
+                                               some schemes and the damage of others. *@
+                                            var colour = !StudyService.HasIntendedDirection(m.Metric)
+                                                ? "#5b6878"
+                                                : (m.LowerIsBetter ? e.Value < 0 : e.Value > 0) ? "#006c10" : "#a52627";
+                                            <span style="font-weight:650;color:@colour">
                                                 @((e.Value >= 0 ? "+" : "") + e.Value.ToString("N1"))
                                             </span>
                                         }
@@ -86,6 +91,40 @@
                 </div>
             }
         }
+
+        <div class="card mt16">
+            <div class="card-head">
+                <h2 class="card-title">Evidence packs issued</h2>
+                <span class="card-note">What left this account, and when</span>
+            </div>
+            @if (_packs.Count == 0)
+            {
+                <div class="viz-empty">No evidence pack has been generated yet.</div>
+            }
+            else
+            {
+                <table class="data">
+                    <thead>
+                        <tr><th>Generated</th><th>Site</th><th>Pack</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in _packs)
+                        {
+                            <tr>
+                                <td>@SiteClock.ToLocal(p.GeneratedUtc).ToString("d MMM yyyy HH:mm")</td>
+                                <td class="muted small">@(_siteNames.GetValueOrDefault(p.SiteId ?? 0, "—"))</td>
+                                <td class="small">@p.Summary</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <p class="card-foot">
+                    A figure that leaves here can be quoted back months later. This is the record
+                    of which version of it was handed out, and how many caveats it carried at the
+                    time.
+                </p>
+            }
+        </div>
     }
     else if (_tab == "counts")
     {
@@ -181,6 +220,8 @@
     string _tab = "ba";
     List<StudyResult> _studies = new();
     List<CountRow> _countRows = new();
+    List<ReportRun> _packs = new();
+    Dictionary<int, string> _siteNames = new();
 
     static string Get(CountRow r, RoadUserClass c) =>
         r.ByClass.TryGetValue(c, out var v) && v > 0 ? v.ToString("N0") : "—";
@@ -191,7 +232,9 @@
         "Pedestrians" => change > 0 ? "More people walking after the change" : "Fewer people walking",
         "Average vehicle speed" => change < 0 ? "Traffic calmed" : "Traffic sped up",
         "Conflicts" => change < 0 ? "Fewer close calls per day" : "More close calls per day",
-        "Motor vehicles" => change < 0 ? "Some motor traffic rerouted" : "Motor traffic held up",
+        // Described, not judged: whether less motor traffic here is the aim or
+        // the cost is the authority's call, and this study was not told which.
+        "Motor vehicles" => change < 0 ? "Fewer motor vehicles here" : "More motor vehicles here",
         _ => "Overall throughput"
     };
 
@@ -210,6 +253,16 @@
 
         foreach (var s in await StudySvc.GetStudiesAsync(cu))
             _studies.Add(await StudySvc.BuildAsync(s));
+
+        // The tenant filter sits inside the query, so another customer's packs
+        // are not found rather than refused.
+        _siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
+        _packs = await db.ReportRuns.AsNoTracking()
+            .Where(r => r.Kind == ReportKind.BeforeAfter
+                     && (cu == null || r.CustomerId == cu))
+            .OrderByDescending(r => r.GeneratedUtc)
+            .Take(15)
+            .ToListAsync();
 
         foreach (var s in sites)
         {

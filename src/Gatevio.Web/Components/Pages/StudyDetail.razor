@@ -23,6 +23,27 @@ else
             <strong>@r.Study.Intervention</strong>
         </div>
 
+        <div class="card mb16">
+            <div class="card-head">
+                <h2 class="card-title">Evidence pack</h2>
+                <span class="card-note">A file that works without a Gatevio login</span>
+            </div>
+            <div class="pack-row">
+                <p>
+                    Everything on this page, plus the measurement error band, the cameras that
+                    produced the counts, and the grounds on which this result could be challenged —
+                    in one document you can print, email on, or attach to a funding application.
+                    The daily series it rests on comes with it, so a reader can check the
+                    arithmetic rather than take it on trust.
+                </p>
+                <div class="pack-btns">
+                    <a class="btn btn-primary" href="/download/studies/@r.Study.Id/evidence.html"
+                       target="_blank" rel="noopener">Open evidence pack</a>
+                    <a class="btn" href="/download/studies/@r.Study.Id/series.csv">Daily series (CSV)</a>
+                </div>
+            </div>
+        </div>
+
         <div class="grid g4">
             <div class="tile">
                 <div class="tile-label">Design</div>
@@ -223,9 +244,15 @@ else
     {
         if (!e.Significant) return new("No detectable change", "#5b6878");
 
-        var good = m.LowerIsBetter ? e.Value < 0 : e.Value > 0;
-        var colour = good ? "#006c10" : "#a52627";
         var direction = e.Value > 0 ? "Increase" : "Decrease";
-        return new(direction, colour);
+
+        // A metric with no agreed intended direction gets no colour. Painting a
+        // fall in motor traffic red asserts an objective nobody recorded, and a
+        // protected bike lane was very likely aiming for exactly that fall.
+        if (!StudyService.HasIntendedDirection(m.Metric))
+            return new(direction, "#5b6878");
+
+        var good = m.LowerIsBetter ? e.Value < 0 : e.Value > 0;
+        return new(direction, good ? "#006c10" : "#a52627");
     }
 }

@@ -64,6 +64,40 @@ relative error. Three rules keep the figures honest:
 with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
 evidence to API customers, so a figure they pull can be checked.
 
+## Evidence packs
+
+The first output of the product that survives without the product. A city does
+not buy a dashboard; it buys the ability to defend a decision in a council
+chamber, a funding application or a plan annex, months later, to people who were
+not in the room. `/download/studies/{id}/evidence.html` produces a single
+self-contained HTML file — no stylesheet, script or font to fetch — that opens
+anywhere and prints to PDF, alongside `series.csv`, the daily series every figure
+was computed from.
+
+The pack is built to argue against itself. Grounds on which the result could be
+challenged are printed **before** the findings, not after:
+
+- the site has never been validated against a hand count, or has too few runs to
+  state an error band;
+- the study has no control site;
+- a metric is reported from a site whose cameras are not rated for it — the
+  cross-check that exists only because the camera assessment does.
+
+It carries the measurement error band per road-user class, the validation runs
+themselves with method and observer, the cameras that produced the counts with
+what each is rated for, and the counting conventions that change the answer
+(local-midnight windows, zero-filled count days, Welch intervals).
+
+Volume is reported as an increase or a decrease, never as an improvement or a
+worsening. Whether fewer motor vehicles is success depends on what the scheme set
+out to do, and nothing in the data says which. Speed, conflicts and active-mode
+use are reported directionally because their intended direction is not in
+dispute.
+
+Each pack generated is recorded against the customer, so there is a record of
+which version of a figure was handed out and how many caveats it carried at the
+time.
+
 ## Camera sources
 
 The software-first model: process cameras the customer already owns, so there is

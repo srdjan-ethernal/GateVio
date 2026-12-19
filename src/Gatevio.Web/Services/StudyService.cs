@@ -31,6 +31,9 @@ public record MetricResult(
 
 public record StudyWindows(DateTime BeforeFrom, DateTime BeforeTo, DateTime AfterFrom, DateTime AfterTo);
 
+/// <summary>One day of one metric, as it entered the test.</summary>
+public record DailyValue(DateOnly Day, double Value);
+
 public record StudyResult(
     Study Study,
     string SiteName,
@@ -183,12 +186,40 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
     /// <summary>
     /// Whether a fall is the good outcome. Used only to colour the result, never
     /// to decide significance — the statistics do not know what anyone wanted.
+    /// Meaningless unless <see cref="HasIntendedDirection"/> is also true.
     /// </summary>
     static bool LowerIsBetter(StudyMetric m) =>
         m is StudyMetric.AverageSpeed or StudyMetric.Conflicts;
 
+    /// <summary>
+    /// Whether "better" is even defined for this metric.
+    ///
+    /// Faster traffic and more conflicts are worse in every urban scheme, and
+    /// more people walking or cycling is the point of the ones that target them.
+    /// Traffic volume is not like that: a protected bike lane counts a fall in
+    /// motor traffic as success, a town-centre access scheme counts the same fall
+    /// as damage, and nothing in the data says which one was being attempted.
+    ///
+    /// Where the direction is undefined the product reports the change and stops.
+    /// Calling a 12% fall in motor traffic a "worsening" in a document a council
+    /// reads is not a rounding error in tone — it is the system asserting an
+    /// objective nobody gave it, against a scheme that may have been designed to
+    /// produce exactly that result.
+    /// </summary>
+    public static bool HasIntendedDirection(StudyMetric m) =>
+        m is not (StudyMetric.AllRoadUsers or StudyMetric.MotorVehicles);
+
     /// <summary>One value per local day, which is the unit of observation for every test.</summary>
-    async Task<List<double>> SeriesAsync(int siteId, StudyMetric m, DateTime fromUtc, DateTime toUtc)
+    async Task<List<double>> SeriesAsync(int siteId, StudyMetric m, DateTime fromUtc, DateTime toUtc) =>
+        (await DatedSeriesAsync(siteId, m, fromUtc, toUtc)).Select(d => d.Value).ToList();
+
+    /// <summary>
+    /// The same series with its dates kept, for an evidence pack that has to show
+    /// the reader the rows the conclusion was computed from. A result nobody can
+    /// recompute is a claim, not a measurement.
+    /// </summary>
+    public async Task<List<DailyValue>> DatedSeriesAsync(
+        int siteId, StudyMetric m, DateTime fromUtc, DateTime toUtc)
     {
         var sql = m switch
         {
@@ -227,14 +258,14 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
         //
         // A missing speed is not a speed of zero, so that metric skips the day
         // instead.
-        var values = new List<double>();
+        var values = new List<DailyValue>();
         var fillZeros = m != StudyMetric.AverageSpeed;
 
         for (var d = SiteClock.ToLocal(fromUtc).Date; d < SiteClock.ToLocal(toUtc).Date; d = d.AddDays(1))
         {
             var key = d.ToString("yyyy-MM-dd");
-            if (byDay.TryGetValue(key, out var v)) values.Add(v);
-            else if (fillZeros) values.Add(0);
+            if (byDay.TryGetValue(key, out var v)) values.Add(new(DateOnly.FromDateTime(d), v));
+            else if (fillZeros) values.Add(new(DateOnly.FromDateTime(d), 0));
         }
 
         return values;

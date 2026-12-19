@@ -36,6 +36,7 @@ builder.Services.AddScoped<AccuracyService>();
 builder.Services.AddScoped<CameraService>();
 builder.Services.AddScoped<StudyService>(sp => new StudyService(
     connectionString, sp.GetRequiredService<IDbContextFactory<GatevioDb>>()));
+builder.Services.AddScoped<EvidencePack>();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
@@ -72,5 +73,6 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.MapGatevioApi();
 app.MapAccountEndpoints();
+app.MapDownloadEndpoints();
 
 app.Run();
