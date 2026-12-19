@@ -190,12 +190,14 @@
     {
         SkipReason.ModelChanged => "Detector changed",
         SkipReason.PlannedWork => "Planned work",
+        SkipReason.NotReporting => "Not reporting",
         _ => "Too little data"
     };
 
     static string SkipClass(SkipReason s) => s switch
     {
         SkipReason.ModelChanged => "badge-alert",
+        SkipReason.NotReporting => "badge-alert",
         SkipReason.PlannedWork => "badge-part",
         _ => "badge-none"
     };

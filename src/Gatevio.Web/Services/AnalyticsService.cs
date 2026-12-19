@@ -60,15 +60,37 @@ public class AnalyticsService
             $"SELECT COUNT(*) FROM Sites WHERE IsActive = 1{ownScope}", P());
         int sensorsTotal = (int)await ScalarLongAsync(c,
             $"SELECT COUNT(*) FROM Sensors WHERE 1=1{siteScope}", P());
+        // Online means reporting, not flagged online. The sensor's own status
+        // field is what the device last claimed about itself; an open outage is
+        // what the record says about whether data arrived. When they disagree the
+        // record wins, because the dashboard used to show "6/6" beside "1 not
+        // reporting" and a tile that contradicts itself teaches the reader to
+        // trust neither half.
         int online = (int)await ScalarLongAsync(c,
-            $"SELECT COUNT(*) FROM Sensors WHERE Status = 0{siteScope}", P());
+            "SELECT COUNT(*) FROM Sensors WHERE Status = 0 AND SiteId NOT IN "
+          + "(SELECT SiteId FROM DataOutages WHERE ToUtc IS NULL)"
+          + $"{siteScope}", P());
         int safety7 = (int)await ScalarLongAsync(c,
             $"SELECT COUNT(*) FROM SafetyEvents WHERE OccurredUtc >= $f{siteScope}",
             P(("$f", now.AddDays(-7))));
         int pending = (int)await ScalarLongAsync(c,
             $"SELECT COALESCE(SUM(PendingSyncBuckets),0) FROM Sensors WHERE 1=1{siteScope}", P());
-        double uptime = await ScalarDoubleAsync(c,
-            $"SELECT COALESCE(AVG(Uptime30Day),0) FROM Sensors WHERE 1=1{siteScope}", P());
+        // Measured fraction of the last 30 days across the sites in scope,
+        // computed from the outage record rather than read off Sensor.Uptime30Day
+        // — a stored figure that nothing recomputes and that sat at 99.5% while a
+        // site had been dark for three days.
+        double uptime = 1.0;
+        if (sites > 0)
+        {
+            var from30 = now.AddDays(-30);
+            double lostMinutes = await ScalarDoubleAsync(c,
+                "SELECT COALESCE(SUM((julianday(MIN(COALESCE(ToUtc, $n), $n)) "
+              + "- julianday(MAX(FromUtc, $f))) * 1440.0), 0) FROM DataOutages "
+              + $"WHERE FromUtc < $n AND COALESCE(ToUtc, $n) > $f{siteScope}",
+                P(("$f", from30), ("$n", now)));
+
+            uptime = Math.Clamp(1.0 - lostMinutes / (sites * 30.0 * 1440.0), 0, 1);
+        }
         long apiCalls = await ScalarLongAsync(c,
             $"SELECT COALESCE(SUM(CallCount),0) FROM ApiKeys WHERE 1=1{ownScope}", P());
         decimal arr = (decimal)await ScalarDoubleAsync(c,
@@ -170,12 +192,19 @@ public class AnalyticsService
             r => (SiteId: r.GetInt32(0), Total: r.GetInt64(1)),
             Params(null, fromUtc, toUtc, null, customerId))).ToDictionary(x => x.SiteId, x => x.Total);
 
-        // Exposure-normalised: conflicts per 100k road users, weighted by severity.
+        // Conflicts per 100k counted road users. Plain, unweighted.
+        //
+        // This used to be `events + high * 2`, a severity weighting with nothing
+        // behind the 2. It was taken off the safety page when the method was put
+        // on a footing, but it survived here and the dashboard was still printing
+        // it — so the two pages quoted different rates for the same junction, and
+        // the invented one had top billing. Any weighting would also have to be
+        // divided by a comparator computed the same way, and the network rate is
+        // unweighted.
         return events.Select(e =>
         {
             long exp = exposure.TryGetValue(e.SiteId, out var v) ? v : 0;
-            double weighted = e.Events + e.High * 2.0;
-            double rate = exp > 0 ? weighted / (exp / 100_000.0) : 0;
+            double rate = exp > 0 ? e.Events / (exp / 100_000.0) : 0;
             return new SafetyRank(e.SiteId, e.Name, e.Events, Math.Round(e.AvgPet, 2), e.High,
                 Math.Round(rate, 2), exp);
         })

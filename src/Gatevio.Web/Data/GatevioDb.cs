@@ -26,6 +26,7 @@ public class GatevioDb : DbContext
     public DbSet<Study> Studies => Set<Study>();
     public DbSet<ValidationRun> ValidationRuns => Set<ValidationRun>();
     public DbSet<ValidationCount> ValidationCounts => Set<ValidationCount>();
+    public DbSet<DataOutage> DataOutages => Set<DataOutage>();
     public DbSet<AppUser> Users => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -81,6 +82,11 @@ public class GatevioDb : DbContext
             .HasOne(x => x.Site).WithMany()
             .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<ModelDeployment>().HasIndex(x => new { x.SiteId, x.FromUtc });
+
+        b.Entity<DataOutage>()
+            .HasOne(x => x.Site).WithMany()
+            .HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DataOutage>().HasIndex(x => new { x.SiteId, x.FromUtc });
 
         // Deleting a model version must never silently detach the evidence that
         // was measured against it — a validation run with no version is an

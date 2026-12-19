@@ -12,7 +12,9 @@ public enum SkipReason
     /// <summary>A recorded intervention covers these weeks. The change is explained, not news.</summary>
     PlannedWork,
     /// <summary>Not enough days of data on one side to compare.</summary>
-    TooLittleData
+    TooLittleData,
+    /// <summary>Down as of this run, so the recent figure is still falling.</summary>
+    NotReporting
 }
 
 public record MetricChange(
@@ -105,6 +107,10 @@ public class ChangeWatch(
             .Where(d => siteIds.Contains(d.SiteId) && d.FromUtc > baselineFrom)
             .ToListAsync();
 
+        var open = await db.DataOutages.AsNoTracking()
+            .Where(o => siteIds.Contains(o.SiteId) && o.ToUtc == null)
+            .ToListAsync();
+
         var skipped = new List<SkippedSite>();
         var candidates = new List<(Site Site, StudyMetric Metric, Sample B, Sample R)>();
 
@@ -129,6 +135,19 @@ public class ChangeWatch(
                     $"Detector moved to {dep.ModelVersion?.Name ?? "a new version"} on "
                   + $"{SiteClock.ToLocal(dep.FromUtc):d MMM yyyy}, inside these weeks. Any shift "
                   + "here is partly the new detector and cannot be attributed to the street."));
+                continue;
+            }
+
+            // A site that is down right now has a recent figure that is still
+            // falling. Comparing it to a full baseline would raise the outage as
+            // a change — with a p-value, which is how a tool loses its reader.
+            if (open.FirstOrDefault(o => o.SiteId == site.Id) is DataOutage down)
+            {
+                skipped.Add(new(site, SkipReason.NotReporting,
+                    $"{Coverage.Describe(down.Cause)} since "
+                  + $"{SiteClock.ToLocal(down.FromUtc):d MMM HH:mm}, still open. The recent "
+                  + "weeks are incomplete and will keep falling short until it is back, so any "
+                  + "fall measured here would be the outage rather than the street."));
                 continue;
             }
 

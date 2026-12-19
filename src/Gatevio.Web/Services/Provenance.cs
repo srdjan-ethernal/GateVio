@@ -15,6 +15,7 @@ public record Caveat(string Code, string Detail);
 public record ApiProvenance(
     object? Model,
     object? Accuracy,
+    object? Coverage,
     List<Caveat> Caveats)
 {
     public bool Safe => Caveats.Count == 0;
@@ -34,12 +35,14 @@ public record ApiProvenance(
 /// caveats stripped off somewhere this product cannot see. The honesty has to
 /// ride on the same response as the number, or it does not exist.
 /// </summary>
-public class Provenance(ModelRegistry models, AccuracyService accuracy)
+public class Provenance(ModelRegistry models, AccuracyService accuracy, Coverage coverage)
 {
     public const string NeverValidated = "never_validated";
     public const string NotMeasuredOnRunningModel = "accuracy_not_measured_on_running_model";
     public const string TooFewRuns = "too_few_runs_for_band";
     public const string ModelChangedInWindow = "model_changed_in_window";
+    public const string IncompleteCoverage = "incomplete_coverage";
+    public const string CurrentlyDown = "site_currently_down";
 
     public async Task<ApiProvenance> ForAsync(int siteId, DateTime fromUtc, DateTime toUtc)
     {
@@ -47,6 +50,33 @@ public class Provenance(ModelRegistry models, AccuracyService accuracy)
 
         var sm = await models.ForSiteAsync(siteId);
         var acc = await accuracy.GetSiteAccuracyAsync(siteId);
+
+        // Before anything else: a total computed over a window the site did not
+        // fully measure is low by an unknown amount, and nothing downstream can
+        // recover it. This is the one caveat here that makes a number wrong
+        // rather than uncertain.
+        var cov = await coverage.ForWindowAsync(siteId, fromUtc, toUtc);
+
+        if (!cov.Complete)
+        {
+            var causes = string.Join(", ", cov.Outages
+                .Select(o => Coverage.Describe(o.Cause).ToLowerInvariant()).Distinct());
+
+            caveats.Add(new(IncompleteCoverage,
+                $"The site measured {cov.Fraction:P1} of this window. {cov.DaysDropped} day(s) "
+              + $"fell below {Coverage.MinUsableDay:P0} coverage ({causes}). Totals over this "
+              + "range are low by an amount this data cannot recover, and the shortfall is "
+              + "indistinguishable from traffic that went away. Use the per-day breakdown and "
+              + "drop the affected days, or request a window that excludes them."));
+        }
+
+        if (cov.Outages.Any(o => o.ToUtc == null))
+        {
+            caveats.Add(new(CurrentlyDown,
+                "The site is not reporting as of this response. Figures that include the "
+              + "present will keep falling short until it is back, so a scheduled pull will "
+              + "show a decline that is an outage, not a trend."));
+        }
 
         object? model = sm?.Current is ModelVersion mv
             ? new
@@ -121,6 +151,21 @@ public class Provenance(ModelRegistry models, AccuracyService accuracy)
             }
         }
 
-        return new ApiProvenance(model, accuracyBlock, caveats);
+        var coverageBlock = new
+        {
+            fraction = Math.Round(cov.Fraction, 4),
+            daysInWindow = cov.DaysInWindow,
+            daysUsable = cov.DaysUsable,
+            minUsableDayFraction = Coverage.MinUsableDay,
+            outages = cov.Outages.Select(o => new
+            {
+                fromUtc = o.FromUtc,
+                toUtc = o.ToUtc,
+                cause = o.Cause.ToString(),
+                note = o.Note
+            })
+        };
+
+        return new ApiProvenance(model, accuracyBlock, coverageBlock, caveats);
     }
 }

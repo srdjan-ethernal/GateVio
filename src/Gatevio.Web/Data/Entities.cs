@@ -684,3 +684,43 @@ public class AppUser
     public DateTime CreatedUtc { get; set; }
     public DateTime? LastLoginUtc { get; set; }
 }
+
+/// <summary>Why a site stopped reporting. Cause matters because it predicts bias.</summary>
+public enum OutageCause
+{
+    PowerLoss,
+    NetworkLoss,
+    CameraFault,
+    /// <summary>Lens blocked, fogged, iced or sprayed. The camera is up and seeing nothing useful.</summary>
+    Obstruction,
+    /// <summary>Planned. Still a gap in the record.</summary>
+    Maintenance
+}
+
+/// <summary>
+/// A period during which a site produced no usable measurement.
+///
+/// This exists because absence of rows is ambiguous and silence is not evidence.
+/// A quiet trail writes no buckets at four in the morning because nobody walked
+/// past, and a dead camera writes no buckets because it is dead. Inferring
+/// outages from missing rows would confuse the two and would do it worst at
+/// exactly the low-volume sites where a count matters most.
+///
+/// So the edge device reports its own gaps, and this table is the record. Every
+/// daily total, rate and comparison in the product is computed against it rather
+/// than against an assumption that the window was full.
+/// </summary>
+public class DataOutage
+{
+    public int Id { get; set; }
+
+    public int SiteId { get; set; }
+    public Site? Site { get; set; }
+
+    public DateTime FromUtc { get; set; }
+    /// <summary>Null while the site is still down.</summary>
+    public DateTime? ToUtc { get; set; }
+
+    public OutageCause Cause { get; set; }
+    public string Note { get; set; } = "";
+}

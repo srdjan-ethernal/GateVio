@@ -66,6 +66,63 @@ to API customers, and the summary rides on every measurement response — see
 *Provenance on every API response* below, which is where it actually does its
 work.
 
+## Coverage: the days that are actually there
+
+A daily total is `SUM(Count) GROUP BY day`. That gives a day with 40 buckets and a
+day with 96 the same standing and the same vote in a t-test. A site that lost an
+afternoon reports a real-looking daily total that is simply too small — and the
+shortfall is indistinguishable from traffic going away.
+
+**That is worse than an uncertain number: it is a number wrong in a known
+direction**, and the statistics do not protect against it. They amplify it. A
+confident method on a biased input returns a confident wrong answer — a study
+whose after-window lost three days reads as a fall in traffic, and the change
+watch would then raise that fall, with a p-value, as a real change.
+
+### The device reports its own gaps
+
+Absence of rows is ambiguous. A quiet trail writes no buckets at 4 a.m. because
+nobody walked past; a dead camera writes no buckets because it is dead. Inferring
+outages from missing rows would confuse the two, and would do it worst at exactly
+the low-volume sites where a count matters most.
+
+So `DataOutage` is a record the edge device writes, with a cause — power, network,
+camera fault, obstruction, maintenance. Coverage is then computed, never guessed.
+
+### Partial days are dropped, not scaled
+
+Scaling a partial day up assumes the missing hours resemble the hours that are
+present. They do not: outages cluster at night and in bad weather, the hours least
+like the rest. Dropping costs sample size, which the intervals already report
+honestly. A day must be **≥ 95%** measured to be used — stated as a convention,
+because even a 95% day understates if the gap lands on a peak.
+
+The filter lives inside `DatedSeriesAsync`, so studies, the change watch and the
+evidence pack all inherit it from one place. It matters most for the zero-fill
+there: a day with no counts because nobody drove past is a real zero, and letting
+a dead camera in as a hard zero would read a broken sensor as a perfectly safe
+junction.
+
+### What it changed on screen
+
+- A study reports **measured** days, not planned: "14 / 10 days", with the causes
+  named per site — the measured site's camera fault and the control's power cut
+  are not pooled into one sentence.
+- A control that lost days is called out separately. A difference-in-differences
+  is only as sound as the weaker of its two series.
+- Unequal windows get their own caveat: means stay comparable, but the shorter
+  side carries more day-of-week imbalance, and if the lost days were weekdays the
+  comparison is tilted, not merely noisier.
+- `/watch` skips a site that is **down right now** — its recent figure is still
+  falling, so any fall measured there is the outage, not the street.
+- The dashboard counts sensors as online when data arrived, not when the device
+  last claimed to be fine, and reports measured uptime derived from the outage
+  record. It previously read "99.5% uptime" beside a site that had been dark for
+  three days.
+- The API carries `coverage` plus two codes: `incomplete_coverage` and
+  `site_currently_down`. The second exists because a scheduled pull against an
+  open outage shows a decline that is not a trend.
+
 ## Provenance on every API response
 
 Every page in this application states what its numbers are worth. None of that

@@ -2,6 +2,7 @@
 @inject AnalyticsService Analytics
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
+@inject Coverage Coverage
 
 <PageTitle>Gatevio · Dashboard</PageTitle>
 <PageHeader Title="Network overview"
@@ -24,7 +25,22 @@
                 <div class="tile-label">Sensor fleet</div>
                 <div class="tile-value">@_summary.SensorsOnline<span class="muted" style="font-size:18px;font-weight:500">/@_summary.SensorsTotal</span></div>
                 <div class="tile-foot">
-                    @(_summary.FleetUptime.ToString("P1")) uptime · 30 d
+                    @if (_down.Count > 0)
+                    {
+                        <span class="badge alert">
+                            ⚠ @_down.Count not reporting
+                        </span>
+                        <span class="small muted" style="margin-left:6px">
+                            @string.Join(", ", _down.Select(o => o.Site?.Name).Where(n => n is not null))
+                        </span>
+                    }
+                    else
+                    {
+                        <text>All reporting</text>
+                    }
+                    <span class="small muted" style="margin-left:6px">
+                        · @(_summary.FleetUptime.ToString("P1")) measured over 30 d
+                    </span>
                     @if (_summary.PendingSyncBuckets > 0)
                     {
                         <span class="badge warn" style="margin-left:6px">⚠ @_summary.PendingSyncBuckets buffered</span>
@@ -165,6 +181,7 @@
     List<SiteVolume> _siteVolumes = new();
     List<SafetyRank> _safety = new();
     Dictionary<int, List<double>> _sparks = new();
+    List<DataOutage> _down = new();
     int _customerCount, _subCount;
 
     protected override async Task OnInitializedAsync()
@@ -182,6 +199,7 @@
         var from14 = dayEnd.AddDays(-14);
 
         _summary = await Analytics.GetFleetSummaryAsync(cu);
+        _down = await Coverage.CurrentAsync(cu);
 
         var daily = await Analytics.GetDailyVolumeAsync(null, dayStart30, dayEnd, null, cu);
         _dailySeries = daily.Select(d => (d.Day.ToString("MMM d"), (double)d.Total)).ToList();

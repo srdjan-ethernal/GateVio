@@ -37,8 +37,11 @@ builder.Services.AddScoped<CameraService>();
 builder.Services.AddScoped<PilotService>();
 builder.Services.AddScoped<ModelRegistry>();
 builder.Services.AddScoped<DataProtection>(_ => new DataProtection(connectionString));
+builder.Services.AddScoped<Coverage>();
 builder.Services.AddScoped<StudyService>(sp => new StudyService(
-    connectionString, sp.GetRequiredService<IDbContextFactory<GatevioDb>>()));
+    connectionString,
+    sp.GetRequiredService<IDbContextFactory<GatevioDb>>(),
+    sp.GetRequiredService<Coverage>()));
 builder.Services.AddScoped<EvidencePack>();
 builder.Services.AddScoped<ChangeWatch>();
 builder.Services.AddScoped<Provenance>();

@@ -82,8 +82,31 @@ else
             </div>
             <div class="tile">
                 <div class="tile-label">Window</div>
-                <div class="tile-value">@r.Study.WindowDays<span class="tile-unit"> days each</span></div>
-                <div class="tile-foot">Before and after, equal by construction</div>
+                @if (r.Coverage.Unbalanced)
+                {
+                    <div class="tile-value">
+                        @r.Coverage.TreatedBefore.DaysUsable<span class="tile-unit"> / </span>@r.Coverage.TreatedAfter.DaysUsable<span class="tile-unit"> days</span>
+                    </div>
+                    <div class="tile-foot">
+                        Measured days before / after — @r.Study.WindowDays planned each
+                    </div>
+                }
+                else
+                {
+                    <div class="tile-value">
+                        @r.Coverage.TreatedAfter.DaysUsable<span class="tile-unit"> days each</span>
+                    </div>
+                    <div class="tile-foot">
+                        @if (r.Coverage.TreatedDropped > 0)
+                        {
+                            <text>Measured days; @r.Coverage.TreatedDropped dropped for coverage</text>
+                        }
+                        else
+                        {
+                            <text>Before and after, equal by construction</text>
+                        }
+                    </div>
+                }
             </div>
             <div class="tile">
                 <div class="tile-label">Washout</div>

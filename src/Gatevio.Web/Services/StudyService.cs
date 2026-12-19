@@ -34,13 +34,58 @@ public record StudyWindows(DateTime BeforeFrom, DateTime BeforeTo, DateTime Afte
 /// <summary>One day of one metric, as it entered the test.</summary>
 public record DailyValue(DateOnly Day, double Value);
 
+/// <summary>
+/// How much of each window the sites were actually measuring, kept on the result
+/// so the page shows days that exist rather than days that were planned.
+/// </summary>
+public record StudyCoverage(
+    WindowCoverage TreatedBefore,
+    WindowCoverage TreatedAfter,
+    WindowCoverage? ControlBefore,
+    WindowCoverage? ControlAfter)
+{
+    public int TreatedDropped => TreatedBefore.DaysDropped + TreatedAfter.DaysDropped;
+    public int ControlDropped =>
+        (ControlBefore?.DaysDropped ?? 0) + (ControlAfter?.DaysDropped ?? 0);
+    public bool AnyDropped => TreatedDropped + ControlDropped > 0;
+
+    /// <summary>
+    /// Whether the two sides of the comparison are now different lengths. This is
+    /// the one that matters: a difference between a 14-day mean and an 11-day
+    /// mean is still a difference of means, but the shorter side carries more
+    /// week-of-day imbalance, and if the lost days were weekdays the comparison
+    /// is tilted rather than merely noisier.
+    /// </summary>
+    public bool Unbalanced => TreatedBefore.DaysUsable != TreatedAfter.DaysUsable;
+
+    public IEnumerable<DataOutage> TreatedOutages =>
+        TreatedBefore.Outages.Concat(TreatedAfter.Outages).DistinctBy(o => o.Id);
+
+    public IEnumerable<DataOutage> ControlOutages =>
+        (ControlBefore?.Outages ?? []).Concat(ControlAfter?.Outages ?? []).DistinctBy(o => o.Id);
+
+    public IEnumerable<DataOutage> AllOutages =>
+        TreatedOutages.Concat(ControlOutages).DistinctBy(o => o.Id);
+
+    /// <summary>
+    /// Causes at one site only. The two sites fail for different reasons and
+    /// naming the control's power cut as though the measured site had it would be
+    /// a small lie in a document written to be checked.
+    /// </summary>
+    public static string Causes(IEnumerable<DataOutage> outages) =>
+        string.Join(", ", outages
+            .Select(o => Services.Coverage.Describe(o.Cause).ToLowerInvariant())
+            .Distinct());
+}
+
 public record StudyResult(
     Study Study,
     string SiteName,
     string? ControlSiteName,
     StudyWindows Windows,
     List<MetricResult> Metrics,
-    List<string> Caveats);
+    List<string> Caveats,
+    StudyCoverage Coverage);
 
 /// <summary>
 /// Produces before/after evaluations that a sceptic can argue with.
@@ -52,7 +97,8 @@ public record StudyResult(
 /// interval, subtracts an untreated control where one exists, and names what it
 /// still cannot account for.
 /// </summary>
-public class StudyService(string connectionString, IDbContextFactory<GatevioDb> dbFactory)
+public class StudyService(
+    string connectionString, IDbContextFactory<GatevioDb> dbFactory, Coverage coverage)
 {
     const string LocalShift = "'-8 hours'";
 
@@ -107,9 +153,17 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
                 m, Unit(m), tb, ta, cb, ca, change, adjusted, LowerIsBetter(m)));
         }
 
+        var cov = new StudyCoverage(
+            await coverage.ForWindowAsync(study.SiteId, w.BeforeFrom, w.BeforeTo),
+            await coverage.ForWindowAsync(study.SiteId, w.AfterFrom, w.AfterTo),
+            study.ControlSiteId is int cs
+                ? await coverage.ForWindowAsync(cs, w.BeforeFrom, w.BeforeTo) : null,
+            study.ControlSiteId is int cs2
+                ? await coverage.ForWindowAsync(cs2, w.AfterFrom, w.AfterTo) : null);
+
         return new StudyResult(
             study, study.Site?.Name ?? "", study.ControlSite?.Name,
-            w, metrics, Caveats(study, metrics));
+            w, metrics, Caveats(study, metrics, cov), cov);
     }
 
     /// <summary>
@@ -139,9 +193,37 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
     /// What this study cannot account for, stated on the study rather than in a
     /// footnote. Each entry is a reason a reader might be right to doubt the result.
     /// </summary>
-    static List<string> Caveats(Study s, List<MetricResult> metrics)
+    static List<string> Caveats(Study s, List<MetricResult> metrics, StudyCoverage cov)
     {
         var list = new List<string>();
+
+        // First, because it changes what every other number here means. The days
+        // are gone from the series, not scaled back up — so the estimates are
+        // computed from real days only, and the cost is sample size rather than
+        // a silent bias.
+        if (cov.TreatedDropped > 0)
+        {
+            list.Add(
+                $"{cov.TreatedDropped} day(s) dropped from the measured site's windows because "
+              + $"it was not reporting for enough of them ({StudyCoverage.Causes(cov.TreatedOutages)}). "
+              + "They are excluded, not estimated: scaling a partial day up assumes the missing "
+              + "hours look like the hours that are present, and outages cluster at night and "
+              + "in bad weather, which are the hours least like the rest.");
+        }
+
+        if (cov.ControlDropped > 0)
+            list.Add(
+                $"{cov.ControlDropped} day(s) dropped from the control site's windows "
+              + $"({StudyCoverage.Causes(cov.ControlOutages)}). A "
+              + "difference-in-differences is only as sound as the weaker of its two series, so "
+              + "the adjustment below rests on fewer control days than it appears to.");
+
+        if (cov.Unbalanced)
+            list.Add(
+                $"The windows are now unequal: {cov.TreatedBefore.DaysUsable} usable days before "
+              + $"against {cov.TreatedAfter.DaysUsable} after. Means remain comparable, but the "
+              + "shorter side carries more day-of-week imbalance, and if the lost days were "
+              + "weekdays the comparison is tilted and not merely noisier.");
 
         if (!s.HasControl)
             list.Add("No control site. Everything that changed in these weeks for reasons "
@@ -251,6 +333,14 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
         while (await r.ReadAsync())
             if (!r.IsDBNull(1)) byDay[r.GetString(0)] = r.GetDouble(1);
 
+        // Days the site was not measuring for long enough to trust a daily total.
+        // They are dropped rather than scaled, for the reasons set out on
+        // Coverage — and dropping them matters most for the zero-fill below. A
+        // day with no counts because nobody drove past is a real zero; a day with
+        // no counts because the camera was dead is not, and letting it in as a
+        // hard zero would read a broken sensor as a perfectly safe junction.
+        var unusable = await coverage.UnusableDaysAsync(siteId, fromUtc, toUtc);
+
         // Fill the window day by day. A day on which nothing was counted is a
         // real zero and must enter the series as one: conflicts are rare, so
         // dropping the quiet days would turn "0.3 conflicts a day" into "1.0 a
@@ -264,6 +354,7 @@ public class StudyService(string connectionString, IDbContextFactory<GatevioDb> 
         for (var d = SiteClock.ToLocal(fromUtc).Date; d < SiteClock.ToLocal(toUtc).Date; d = d.AddDays(1))
         {
             var key = d.ToString("yyyy-MM-dd");
+            if (unusable.Contains(key)) continue;
             if (byDay.TryGetValue(key, out var v)) values.Add(new(DateOnly.FromDateTime(d), v));
             else if (fillZeros) values.Add(new(DateOnly.FromDateTime(d), 0));
         }

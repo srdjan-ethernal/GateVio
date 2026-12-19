@@ -35,13 +35,15 @@ public static class DataSeeder
         var cameras = await SeedCamerasAsync(db, sites, DateTime.UtcNow, logger);
         var pilots = await SeedPilotsAsync(db, sites, DateTime.UtcNow, logger);
         var models = await SeedModelsAsync(db, sites, DateTime.UtcNow, logger);
+        var outages = await SeedOutagesAsync(db, sites, DateTime.UtcNow, logger);
 
         sw.Stop();
         logger.LogInformation(
             "Gatevio: seeded {Sites} sites, {Rows:N0} measurement rows, {Runs} validation runs, "
           + "{Studies} studies, {Cameras} camera sources, {Pilots} pilots, {Models} model "
-          + "versions in {Sec:N1}s.",
-            sites.Count, rows, runs, studies, cameras, pilots, models, sw.Elapsed.TotalSeconds);
+          + "versions, {Outages} outages in {Sec:N1}s.",
+            sites.Count, rows, runs, studies, cameras, pilots, models, outages,
+            sw.Elapsed.TotalSeconds);
     }
 
     /// <summary>
@@ -86,6 +88,44 @@ public static class DataSeeder
 
     static readonly Dictionary<string, InterventionSpec> InterventionBySite =
         Interventions.ToDictionary(x => x.SiteName);
+
+    /// <summary>
+    /// A gap in the record, expressed in hours before "now" so it stays put
+    /// relative to the studies and the change watch.
+    ///
+    /// A demo with perfect uptime is the one claim this product cannot afford,
+    /// for the same reason a demo where every camera works would be: the whole
+    /// argument is that it tells you when it does not know, and a seed with
+    /// nothing to find lets that go untested.
+    /// </summary>
+    record OutageSpec(string SiteName, double FromHoursAgo, double? ToHoursAgo,
+                      OutageCause Cause, string Note);
+
+    static readonly OutageSpec[] Outages =
+    [
+        // Three whole days gone from inside the after-window of Main St's study.
+        // This is the case that matters: without it the study compares fourteen
+        // days to eleven and says fourteen, and the missing volume reads as
+        // traffic that went away.
+        new("Main St & 3rd Ave", 11 * 24, 8 * 24, OutageCause.CameraFault,
+            "Sensor unresponsive after a firmware rollback; replaced on site."),
+
+        // Main St's study uses Chestnut as its untreated control, and the control
+        // lost time inside its own before-window. A difference-in-differences is
+        // only as sound as the weaker of the two series.
+        new("Chestnut St & 2nd Ave", 30 * 24 + 6, 30 * 24, OutageCause.PowerLoss,
+            "Feeder outage affecting the cabinet; six hours."),
+
+        // Still down. The fleet view should say so rather than quietly reporting
+        // a smaller number for this week.
+        new("Riverside Greenway Trail", 2 * 24 + 7, null, OutageCause.NetworkLoss,
+            "Backhaul link down; carrier ticket open."),
+
+        // Forty minutes. Deliberately below the threshold, so the day stays in
+        // the series — a check that flags every blink is one nobody can act on.
+        new("Pike St & 4th Ave", 31, 30.33, OutageCause.Obstruction,
+            "Lens fouled by irrigation spray; cleared by the grounds team.")
+    ];
 
     /// <summary>
     /// The intervention modifiers in force at a site for live buckets.
@@ -311,6 +351,39 @@ public static class DataSeeder
 
         logger.LogInformation("Gatevio: seeded {Count} camera sources.", cams.Count);
         return cams.Count;
+    }
+
+    /// <summary>
+    /// Writes the outage record the backfill has already honoured by withholding
+    /// rows. The two are driven from the same specification on purpose: a gap in
+    /// the record that the data does not have would make every coverage check
+    /// pass against nothing.
+    /// </summary>
+    static async Task<int> SeedOutagesAsync(
+        GatevioDb db, List<Site> sites, DateTime now, ILogger logger)
+    {
+        if (await db.DataOutages.AnyAsync()) return await db.DataOutages.CountAsync();
+
+        var byName = sites.ToDictionary(s => s.Name);
+        var rows = new List<DataOutage>();
+
+        foreach (var o in Outages)
+        {
+            if (!byName.TryGetValue(o.SiteName, out var site)) continue;
+            rows.Add(new DataOutage
+            {
+                SiteId = site.Id,
+                FromUtc = now.AddHours(-o.FromHoursAgo),
+                ToUtc = o.ToHoursAgo is double h ? now.AddHours(-h) : null,
+                Cause = o.Cause,
+                Note = o.Note
+            });
+        }
+
+        db.DataOutages.AddRange(rows);
+        await db.SaveChangesAsync();
+        logger.LogInformation("Gatevio: seeded {N} data outages.", rows.Count);
+        return rows.Count;
     }
 
     /// <summary>
@@ -1057,8 +1130,23 @@ public static class DataSeeder
             bool officeProfile = site.Name.Contains("Center", StringComparison.OrdinalIgnoreCase);
             var intervention = InterventionBySite.GetValueOrDefault(site.Name);
 
+            // Periods this site was not measuring. The rows must agree with the
+            // outage record, or the product would be reporting a gap that the
+            // data does not have and every check built on it would be testing
+            // nothing.
+            var dark = Outages
+                .Where(o => o.SiteName == site.Name)
+                .Select(o => (From: endUtc.AddHours(-o.FromHoursAgo),
+                              To: o.ToHoursAgo is double h ? endUtc.AddHours(-h) : endUtc))
+                .ToArray();
+
             for (var t = startUtc; t < endUtc; t = t.AddMinutes(15))
             {
+                // Down means down: no counts, no occupancy, no impressions and no
+                // conflicts. A conflict the camera could not have seen is the
+                // worst row of all, because it would survive as evidence.
+                if (dark.Any(d => t >= d.From && t < d.To)) continue;
+
                 var local = SiteClock.ToLocal(t);
                 var day = DateOnly.FromDateTime(local);
                 bool wet = TrafficModel.IsWetDay(day);

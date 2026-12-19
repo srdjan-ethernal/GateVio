@@ -139,6 +139,32 @@ public class EvidencePack(
         // the headline figure wrong rather than merely uncertain.
         if (ModelWarning(modelChanges) is Warning mw) w.Add(mw);
 
+        // Second, because the day table further down is the thing a reader checks
+        // the arithmetic against, and days missing from it would otherwise look
+        // like a transcription error in this pack rather than an outage at the
+        // kerb.
+        if (r.Coverage.AnyDropped)
+        {
+            var detail =
+                $"{r.Coverage.TreatedDropped} day(s) at the measured site "
+              + $"({StudyCoverage.Causes(r.Coverage.TreatedOutages)})"
+              + (r.Coverage.ControlDropped > 0
+                    ? $" and {r.Coverage.ControlDropped} at the control "
+                    + $"({StudyCoverage.Causes(r.Coverage.ControlOutages)})"
+                    : "")
+              + $" fell below {Coverage.MinUsableDay:P0} coverage and are absent from "
+              + "the day table below. They were dropped rather than scaled, so every figure here "
+              + "is computed from days the site was actually watching"
+              + (r.Coverage.Unbalanced
+                    ? $" — but the windows are now unequal, "
+                    + $"{r.Coverage.TreatedBefore.DaysUsable} before against "
+                    + $"{r.Coverage.TreatedAfter.DaysUsable} after, which tilts the comparison if "
+                    + "the lost days were weekdays."
+                    : ".");
+
+            w.Add(new("Days are missing from the record", detail));
+        }
+
         if (acc is null || acc.Runs == 0)
         {
             w.Add(new("This site has never been validated against a hand count",
@@ -329,7 +355,13 @@ public class EvidencePack(
         Row("Design", s.HasControl
             ? $"Controlled — compared against {H(r.ControlSiteName ?? "")}"
             : "Uncontrolled — single site, before against after");
-        Row("Comparison windows", $"{s.WindowDays} days each side, equal by construction<br>"
+        Row("Comparison windows",
+            (r.Coverage.TreatedDropped > 0
+                ? $"{s.WindowDays} days planned each side; "
+                + $"{r.Coverage.TreatedBefore.DaysUsable} before and "
+                + $"{r.Coverage.TreatedAfter.DaysUsable} after were measured"
+                : $"{s.WindowDays} days each side, equal by construction")
+            + "<br>"
             + $"<span class=\"small muted\">before {SiteClock.ToLocal(w.BeforeFrom):d MMM} – "
             + $"{SiteClock.ToLocal(w.BeforeTo).AddDays(-1):d MMM yyyy} · "
             + $"after {SiteClock.ToLocal(w.AfterFrom):d MMM} – "
