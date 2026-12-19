@@ -39,13 +39,15 @@ public static class ApiEndpoints
 
         v1.MapGet("/sites/{id:int}/counts", async (
             int id, DateTime? from, DateTime? to, string? granularity,
-            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics,
+            Provenance provenance) =>
         {
             var customer = await Authenticate(ctx, f);
             if (customer is null) return Unauthorised();
             if (!await OwnsSite(f, customer.Id, id)) return Results.NotFound(new { error = "site_not_found" });
 
             var (fromUtc, toUtc) = Window(from, to, 30);
+            var prov = await provenance.ForAsync(id, fromUtc, toUtc);
 
             if (string.Equals(granularity, "bucket", StringComparison.OrdinalIgnoreCase))
             {
@@ -63,20 +65,26 @@ public static class ApiEndpoints
                     })
                     .Take(20_000)
                     .ToListAsync();
-                return Results.Ok(new { siteId = id, granularity = "15min", from = fromUtc, to = toUtc, buckets });
+                return Results.Ok(new
+                {
+                    siteId = id, granularity = "15min", from = fromUtc, to = toUtc,
+                    provenance = prov, buckets
+                });
             }
 
             var daily = await analytics.GetDailyVolumeAsync(id, fromUtc, toUtc);
             return Results.Ok(new
             {
                 siteId = id, granularity = "day", from = fromUtc, to = toUtc,
+                provenance = prov,
                 days = daily.Select(d => new { day = d.Day.ToString("yyyy-MM-dd"), total = d.Total })
             });
         });
 
         v1.MapGet("/sites/{id:int}/classes", async (
             int id, DateTime? from, DateTime? to,
-            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics,
+            Provenance provenance) =>
         {
             var customer = await Authenticate(ctx, f);
             if (customer is null) return Unauthorised();
@@ -88,6 +96,7 @@ public static class ApiEndpoints
             return Results.Ok(new
             {
                 siteId = id, from = fromUtc, to = toUtc, total,
+                provenance = await provenance.ForAsync(id, fromUtc, toUtc),
                 classes = mix.Select(m => new
                 {
                     @class = m.Cls.ToString(),
@@ -97,9 +106,10 @@ public static class ApiEndpoints
             });
         });
 
-        // Accuracy travels with the data. A customer pulling counts over the API
-        // can pull the evidence behind them from the same key, which is the point
-        // of publishing a methodology at all — a figure nobody can check is a claim.
+        // The full accuracy record, for a customer who wants the per-class detail
+        // and the runs behind it. The summary rides on every measurement response
+        // as `provenance` — that is where it does its work, because a caveat in a
+        // second call nobody makes is a caveat that does not exist.
         v1.MapGet("/sites/{id:int}/accuracy", async (
             int id, HttpContext ctx, IDbContextFactory<GatevioDb> f, AccuracyService accuracy) =>
         {
@@ -143,7 +153,8 @@ public static class ApiEndpoints
 
         v1.MapGet("/sites/{id:int}/safety", async (
             int id, DateTime? from, DateTime? to,
-            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics) =>
+            HttpContext ctx, IDbContextFactory<GatevioDb> f, AnalyticsService analytics,
+            Provenance provenance) =>
         {
             var customer = await Authenticate(ctx, f);
             if (customer is null) return Unauthorised();
@@ -155,6 +166,19 @@ public static class ApiEndpoints
             {
                 siteId = id, from = fromUtc, to = toUtc, count = events.Count,
                 note = "Surrogate safety observations. No road user is identified and no enforcement action derives from this data.",
+                definition = new
+                {
+                    conflictPetSeconds = SafetyMethod.ConflictPetSeconds,
+                    severityBands = SafetyMethod.SeverityBands
+                        .Select(b => new { grade = b.Grade, maxPetSeconds = b.MaxPet, label = b.Label }),
+                    minEventsToRank = SafetyMethod.MinEventsToRank,
+                    caution = "A conflict is not a crash. The relationship has not been "
+                            + "calibrated for this road, so treat these as a leading indicator "
+                            + "and never as a casualty forecast. A count below "
+                            + $"{SafetyMethod.MinEventsToRank} carries an interval too wide to "
+                            + "rank against anything."
+                },
+                provenance = await provenance.ForAsync(id, fromUtc, toUtc),
                 events = events.Select(e => new
                 {
                     occurredUtc = e.OccurredUtc,

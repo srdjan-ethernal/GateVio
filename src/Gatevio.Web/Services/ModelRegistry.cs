@@ -24,9 +24,9 @@ public record ModelChangeInWindow(
     ModelVersion From,
     ModelVersion To,
     DateTime AtUtc,
-    bool InBeforeWindow,
-    bool InAfterWindow,
-    bool BetweenWindows);
+    bool InBeforeWindow = false,
+    bool InAfterWindow = false,
+    bool BetweenWindows = false);
 
 public record ModelRegistryView(
     List<ModelVersion> Versions,
@@ -117,36 +117,76 @@ public class ModelRegistry(IDbContextFactory<GatevioDb> dbFactory)
     /// </summary>
     public async Task<List<ModelChangeInWindow>> ChangesAcrossStudyAsync(Study study)
     {
+        var w = StudyService.Windows(study);
+        var changes = await ChangesInWindowAsync(study.SiteId, w.BeforeFrom, w.AfterTo);
+
+        return changes.Select(c => c with
+        {
+            InBeforeWindow = c.AtUtc > w.BeforeFrom && c.AtUtc < w.BeforeTo,
+            InAfterWindow = c.AtUtc > w.AfterFrom && c.AtUtc < w.AfterTo,
+            BetweenWindows = c.AtUtc >= w.BeforeTo && c.AtUtc <= w.AfterFrom
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Model changes at a site between two instants.
+    ///
+    /// A study is one shape of window; a customer pulling a date range through
+    /// the API is another, and the question is identical in both. Any figure
+    /// computed across a change here is partly a figure about the change.
+    /// </summary>
+    public async Task<List<ModelChangeInWindow>> ChangesInWindowAsync(
+        int siteId, DateTime fromUtc, DateTime toUtc)
+    {
         await using var db = await dbFactory.CreateDbContextAsync();
 
         var deployments = await db.ModelDeployments.AsNoTracking()
             .Include(d => d.ModelVersion)
-            .Where(d => d.SiteId == study.SiteId)
+            .Where(d => d.SiteId == siteId)
             .OrderBy(d => d.FromUtc)
             .ToListAsync();
 
         if (deployments.Count < 2) return [];
 
-        var w = StudyService.Windows(study);
-
         var changes = new List<ModelChangeInWindow>();
         for (int i = 1; i < deployments.Count; i++)
         {
             var at = deployments[i].FromUtc;
-            if (at < w.BeforeFrom || at > w.AfterTo) continue;
+            if (at < fromUtc || at > toUtc) continue;
 
             var from = deployments[i - 1].ModelVersion;
             var to = deployments[i].ModelVersion;
             if (from is null || to is null) continue;
 
-            changes.Add(new ModelChangeInWindow(
-                from, to, at,
-                InBeforeWindow: at > w.BeforeFrom && at < w.BeforeTo,
-                InAfterWindow: at > w.AfterFrom && at < w.AfterTo,
-                BetweenWindows: at >= w.BeforeTo && at <= w.AfterFrom));
+            changes.Add(new ModelChangeInWindow(from, to, at, false, false, false));
         }
 
         return changes;
+    }
+
+    /// <summary>The version running at a site now, and whether it has been validated there.</summary>
+    public async Task<SiteModel?> ForSiteAsync(int siteId)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        var site = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == siteId);
+        if (site is null) return null;
+
+        var current = await db.ModelDeployments.AsNoTracking()
+            .Include(d => d.ModelVersion)
+            .Where(d => d.SiteId == siteId && d.ToUtc == null)
+            .OrderByDescending(d => d.FromUtc)
+            .FirstOrDefaultAsync();
+
+        var onCurrent = current is null
+            ? new List<DateTime>()
+            : await db.ValidationRuns.AsNoTracking()
+                .Where(r => r.SiteId == siteId && r.ModelVersionId == current.ModelVersionId)
+                .Select(r => r.ToUtc)
+                .ToListAsync();
+
+        return new SiteModel(site, current?.ModelVersion, current?.FromUtc,
+            onCurrent.Count, onCurrent.Count == 0 ? null : onCurrent.Max());
     }
 
     public static string StandingLabel(LicenceStanding s) => s switch

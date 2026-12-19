@@ -61,8 +61,45 @@ relative error. Three rules keep the figures honest:
   each other when they share weather, light and occlusion.
 
 `/accuracy` shows this for the signed-in customer's sites, including the ones
-with no validation at all. `GET /v1/sites/{id}/accuracy` returns the same
-evidence to API customers, so a figure they pull can be checked.
+with no validation at all. `GET /v1/sites/{id}/accuracy` returns the full record
+to API customers, and the summary rides on every measurement response — see
+*Provenance on every API response* below, which is where it actually does its
+work.
+
+## Provenance on every API response
+
+Every page in this application states what its numbers are worth. None of that
+reached an API customer. An accuracy endpoint existed, but as a *separate call
+nobody joins* — so in practice the figures and their uncertainty travelled apart,
+which means they travelled alone.
+
+That is worse than having neither. A city pulls counts into its own reporting
+tool and republishes them as settled fact, under its own name, with the caveats
+stripped off somewhere this product cannot see. **The honesty has to ride on the
+same response as the number, or it does not exist.**
+
+So `/v1/sites/{id}/counts`, `/classes` and `/safety` all carry a `provenance`
+block: the model version and its licence standing, the per-class error bands, and
+a list of machine-readable caveats.
+
+| Code | Means |
+|---|---|
+| `model_changed_in_window` | The detector was replaced inside the range requested. Any comparison across that date mixes two instruments. |
+| `accuracy_not_measured_on_running_model` | Validated, but against an earlier version. **No band is published** — carrying the old one across a retrain would make it a claim. |
+| `never_validated` | No hand count has ever been done here. |
+| `too_few_runs_for_band` | Fewer runs than the minimum a band needs. |
+
+The code matters more than the prose beside it. Documentation is read once by a
+developer and never again by the pipeline; a code can be branched on, so a
+publishing job can refuse to put a confounded figure on a council's open data
+portal without anyone having to remember.
+
+Where accuracy is stale it is **withheld rather than attached with a note**. A
+band in the payload gets used; a note beside it does not.
+
+`/safety` also carries the conflict definition itself — the 5.0 s PET threshold,
+the severity bands, the minimum count to rank, and the statement that a conflict
+is not a crash. A rate published without its threshold is comparable to nothing.
 
 ## What changed
 

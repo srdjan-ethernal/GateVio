@@ -41,6 +41,7 @@ builder.Services.AddScoped<StudyService>(sp => new StudyService(
     connectionString, sp.GetRequiredService<IDbContextFactory<GatevioDb>>()));
 builder.Services.AddScoped<EvidencePack>();
 builder.Services.AddScoped<ChangeWatch>();
+builder.Services.AddScoped<Provenance>();
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
