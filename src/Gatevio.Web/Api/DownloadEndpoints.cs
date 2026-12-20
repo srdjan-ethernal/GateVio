@@ -59,6 +59,69 @@ public static class DownloadEndpoints
                 "text/csv; charset=utf-8",
                 FileName(pack, "csv"));
         });
+
+        // The recurring deliverable: what this site measured over a period. The
+        // dates are query parameters rather than a saved report, because a city
+        // asks for the month its council meets about, not the month we chose.
+        group.MapGet("/sites/{id:int}/counts.html", async (
+            int id, DateTime? from, DateTime? to, HttpContext ctx, CountReport reports) =>
+        {
+            var (f, t) = Period(from, to);
+            var d = await reports.BuildAsync(id, f, t, CustomerId(ctx.User));
+            if (d is null) return Results.NotFound();
+
+            ctx.Response.Headers.ContentDisposition =
+                $"inline; filename=\"{CountFileName(d, "html")}\"";
+
+            return Results.Bytes(
+                Encoding.UTF8.GetBytes(reports.Html(d)), "text/html; charset=utf-8");
+        });
+
+        group.MapGet("/sites/{id:int}/counts.csv", async (
+            int id, DateTime? from, DateTime? to, HttpContext ctx, CountReport reports) =>
+        {
+            var (f, t) = Period(from, to);
+            var d = await reports.BuildAsync(id, f, t, CustomerId(ctx.User));
+            if (d is null) return Results.NotFound();
+
+            return Results.File(
+                Encoding.UTF8.GetBytes(reports.Csv(d)),
+                "text/csv; charset=utf-8",
+                CountFileName(d, "csv"));
+        });
+    }
+
+    /// <summary>
+    /// The reporting period, defaulting to the last complete 30 local days.
+    ///
+    /// Aligned to local midnight and ending at the start of today, so the period
+    /// never includes the day in progress — a partial final day would land in the
+    /// daily table looking like a collapse in traffic.
+    /// </summary>
+    static (DateTime From, DateTime To) Period(DateTime? from, DateTime? to)
+    {
+        var end = to is DateTime t
+            ? SiteClock.ToUtc(SiteClock.ToLocal(t).Date)
+            : SiteClock.ToUtc(SiteClock.TodayLocal);
+
+        var start = from is DateTime f
+            ? SiteClock.ToUtc(SiteClock.ToLocal(f).Date)
+            : end.AddDays(-30);
+
+        return start >= end ? (end.AddDays(-30), end) : (start, end);
+    }
+
+    static string CountFileName(CountReportData d, string ext)
+    {
+        var slug = new string(d.Site.Name
+            .Select(ch => char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : '-')
+            .ToArray());
+
+        while (slug.Contains("--")) slug = slug.Replace("--", "-");
+
+        return $"gatevio-counts-{slug.Trim('-')}-"
+             + $"{SiteClock.ToLocal(d.FromUtc):yyyyMMdd}-"
+             + $"{SiteClock.ToLocal(d.ToUtc).AddDays(-1):yyyyMMdd}.{ext}";
     }
 
     /// <summary>

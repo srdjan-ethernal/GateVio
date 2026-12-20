@@ -142,6 +142,7 @@
                             <th class="num">@Palette.Label(c)</th>
                         }
                         <th class="num">Total</th>
+                        <th>Report</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -157,6 +158,11 @@
                                 </td>
                             }
                             <td class="num"><strong>@row.Total.ToString("N0")</strong></td>
+                            <td class="small">
+                                <a href="/download/sites/@row.Site.Id/counts.html">Open</a>
+                                ·
+                                <a href="/download/sites/@row.Site.Id/counts.csv">CSV</a>
+                            </td>
                         </tr>
                     }
                 </tbody>
@@ -168,7 +174,10 @@
         <div class="note mb16">
             <strong>Built for grant reporting.</strong> Active-transportation programmes require
             before-and-after counts of walking and cycling as a reporting condition. These are
-            measured counts by mode, not modelled estimates — which is exactly what the condition asks for.
+            measured counts by mode, not modelled estimates — which is exactly what the condition
+            asks for. The report beside each row is the attachable version: it carries the days
+            the site was measuring, which detector took the figures, the error band where one is
+            earned, and the statement that a period mean is not an annual average.
         </div>
 
         <div class="card">
@@ -183,6 +192,7 @@
                         <th class="num">Pedestrians</th><th class="num">Bicycles</th>
                         <th class="num">Scooters</th><th class="num">Active total</th>
                         <th class="num">Share of all users</th>
+                        <th>Report</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -206,6 +216,11 @@
                             <td class="num">@Get(row, RoadUserClass.Scooter)</td>
                             <td class="num"><strong>@row.ActiveTotal.ToString("N0")</strong></td>
                             <td class="num">@(row.Total > 0 ? ((double)row.ActiveTotal / row.Total).ToString("P1") : "—")</td>
+                            <td class="small">
+                                <a href="/download/sites/@row.Site.Id/counts.html">Open</a>
+                                ·
+                                <a href="/download/sites/@row.Site.Id/counts.csv">CSV</a>
+                            </td>
                         </tr>
                     }
                 </tbody>

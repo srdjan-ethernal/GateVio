@@ -66,6 +66,41 @@ to API customers, and the summary rides on every measurement response — see
 *Provenance on every API response* below, which is where it actually does its
 work.
 
+## The count report, as a file
+
+The reports page showed these figures on screen and the active-modes tab said it
+was *"built for grant reporting"* — which a web page is not. A grant report is
+attached to a submission. The only document this product produced was the evidence
+pack, and that is tied to a study, so the recurring deliverable of a traffic data
+contract — *here is what we measured this month* — could only leave the building
+as a screenshot.
+
+`/download/sites/{id}/counts.html` and `.csv` produce it for any period, defaulting
+to the last 30 complete local days. The period never includes the day in progress:
+a partial final day in the daily table reads as a collapse in traffic.
+
+**Everything built before this has to appear here, because this is the document
+that actually goes out.** A report that quotes the total and drops the coverage,
+the detector and the band would undo twelve features at the moment the data
+leaves, and whatever it dropped is the one thing nobody downstream could
+reconstruct. So each report carries, caveats first:
+
+- days in the totals against days in the period, and why any are missing
+- which detector took the figures, and since when
+- validation runs, and **no band at all** where the runs measured an earlier model
+- the per-class error band, including the honestly wide ones (motorcycles ±17.3%)
+- the AADT where one exists, and otherwise the sentence *"must not be entered as
+  AADT on a submission"* with the date it becomes available
+
+The CSV carries the same days as the document, excluded days included nowhere, so
+the arithmetic in the report can be checked against the rows it came from.
+
+`DocumentShell` was extracted at the same time. A stylesheet copied into two
+generators drifts — one gets a fix, the other keeps the bug, and a customer with
+both open sees two documents that claim one origin and do not look like it. It is
+also where the two standing statements live (no plates, no enforcement), so
+neither document can be produced without them.
+
 ## Annual average, or a date instead of one
 
 AADT is the number on the submission, the impact study and the grant application
