@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Request a demo — Gatevio</title>
+<meta name="description" content="Ask for a walkthrough of the Gatevio dashboard, or API access against a live measurement site. Tell us the question you need answered and we will say whether we can measure it." />
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+<link rel="canonical" href="https://gatevio.com/demo.html" />
+<meta property="og:title" content="Request a demo — Gatevio" />
+<meta property="og:description" content="A walkthrough of the real dashboard, or API access against a live site." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://gatevio.com/demo.html" />
+<meta name="robots" content="index, follow" />
+<link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="index.html"><img src="assets/gatevio-mark.svg" alt="" /><b>Gatevio</b></a>
+    <nav class="nav-links">
+      <a href="index.html#measures">What it measures</a>
+      <a href="index.html#proof">Proof</a>
+      <a href="index.html#rules">Our two rules</a>
+      <a href="index.html#api">API</a>
+    </nav>
+    <a class="btn btn-outline" href="index.html">Back to the site</a>
+  </div>
+</header>
+
+<section class="hero" id="top">
+  <div class="wrap">
+    <div class="hero-head" style="margin-bottom:0">
+      <div class="eyebrow" style="color:var(--teal)">Access</div>
+      <h1>The dashboard is hosted. Ask and we will open it for you.</h1>
+      <p class="lede">
+        Gatevio runs as an application with its own accounts and tenant separation,
+        not as a static page, so it does not run from this site. The hosted deployment
+        is being set up now. In the meantime a walkthrough on the live system is a
+        better look at it than any brochure, and takes about twenty minutes.
+      </p>
+      <div class="hero-note">
+        <span style="color:var(--teal)">&#9679;</span>
+        Typical reply within one working day
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap ask-grid">
+
+    <div>
+      <h2 style="margin-top:0">Tell us what you need to measure</h2>
+      <p class="muted" style="max-width:60ch">
+        The more concrete the question, the more useful the first call. If the answer needs
+        breadth across a whole city rather than accuracy at specific places, we will say so
+        and point you elsewhere — that is a faster answer than a pilot that disappoints.
+      </p>
+
+      <!-- No backend: this site is static, so the form composes an email in the
+           visitor's own client rather than posting anywhere. Nothing typed here is
+           sent to us, or to anyone else, until they press send in their mail app. -->
+      <form id="ask" class="ask-form" novalidate>
+        <div class="field">
+          <label for="org">Organisation</label>
+          <input id="org" name="org" type="text" autocomplete="organization"
+                 placeholder="City of —, county, agency, consultancy or operator" required />
+        </div>
+
+        <div class="field">
+          <label for="name">Your name</label>
+          <input id="name" name="name" type="text" autocomplete="name" required />
+        </div>
+
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" required />
+        </div>
+
+        <div class="field">
+          <label for="interest">What you are after</label>
+          <select id="interest" name="interest">
+            <option>A walkthrough of the dashboard</option>
+            <option>API access against a live site</option>
+            <option>Counts for a specific corridor or junction</option>
+            <option>A before-and-after study of a change we are making</option>
+            <option>Active-travel counts for a grant report</option>
+            <option>Something else</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="question">The question you need answered</label>
+          <textarea id="question" name="question" rows="5"
+                    placeholder="For example: did the protected bike lane on Main St change cycling volume, and by how much, with enough certainty to put in a report?"></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary btn-lg" type="submit">Compose the request</button>
+          <a class="btn btn-ghost" href="mailto:hello@gatevio.com">Just email us</a>
+        </div>
+
+        <p class="form-note" id="note">
+          This page has no server behind it. Pressing the button opens your own mail
+          application with the message filled in — you decide whether to send it, and
+          nothing reaches us before you do.
+        </p>
+      </form>
+    </div>
+
+    <aside class="side-card">
+      <h3>What a demo actually covers</h3>
+      <ul class="tick">
+        <li><b>Your corridor, not ours.</b> Name a junction and we will walk the same screens against a site that resembles it.</li>
+        <li><b>The accuracy page first.</b> Every site is validated against a hand count, and the error band comes from those runs. We start there because it decides whether the rest is worth anything.</li>
+        <li><b>What the system refuses to say.</b> Where coverage is short, where the detector changed mid-period, where an annual average is not yet available. That is the part worth testing us on.</li>
+        <li><b>A real report file.</b> The document that would arrive each month, with its caveats, not a sample slide.</li>
+      </ul>
+
+      <div class="side-rule">
+        <b>The two rules, before you ask.</b>
+        Gatevio stores no licence plates, and issues no penalties of any kind.
+        Neither is a configuration setting; both are built into the data model.
+        If your requirement is enforcement, we are the wrong supplier and will tell
+        you so on the first call.
+      </div>
+
+      <p class="muted small" style="margin-top:18px">
+        Prefer to write directly? <a href="mailto:hello@gatevio.com">hello@gatevio.com</a>
+      </p>
+    </aside>
+
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="logo" href="index.html" style="margin-bottom:10px"><img src="assets/gatevio-mark.svg" alt="" /><b>Gatevio</b></a>
+        <p style="max-width:34ch;font-size:13.5px">
+          Traffic measurement built on MachineCanSee edge vision.
+          No plates. No fines. Counts only.
+        </p>
+      </div>
+      <div class="foot-links">
+        <a href="index.html#measures">What it measures</a>
+        <a href="index.html#proof">Proof</a>
+        <a href="index.html#position">Where it wins</a>
+        <a href="index.html#rules">Our two rules</a>
+        <a href="index.html#api">API</a>
+        <a href="mailto:hello@gatevio.com">Contact</a>
+      </div>
+    </div>
+    <div class="foot-base">© 2026 Gatevio. Measurement, never enforcement.</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var form = document.getElementById('ask');
+  var note = document.getElementById('note');
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+
+    var get = function (id) { return (document.getElementById(id).value || '').trim(); };
+    var org = get('org'), name = get('name'), email = get('email');
+
+    if (!org || !name || !email) {
+      note.textContent = 'Organisation, name and email are needed before the message can be composed.';
+      note.className = 'form-note warn';
+      (org ? (name ? document.getElementById('email') : document.getElementById('name'))
+           : document.getElementById('org')).focus();
+      return;
+    }
+
+    var body = [
+      'Organisation: ' + org,
+      'Name: ' + name,
+      'Email: ' + email,
+      'Interested in: ' + get('interest'),
+      '',
+      'The question we need answered:',
+      get('question') || '(not given)',
+      ''
+    ].join('\r\n');
+
+    note.textContent = 'Your mail application should be opening with the message ready. '
+                     + 'If nothing happened, write to hello@gatevio.com instead.';
+    note.className = 'form-note';
+
+    window.location.href = 'mailto:hello@gatevio.com'
+      + '?subject=' + encodeURIComponent('Demo request — ' + org)
+      + '&body=' + encodeURIComponent(body);
+  });
+})();
+</script>
+
+</body>
+</html>

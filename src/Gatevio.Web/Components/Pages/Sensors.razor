@@ -1,6 +1,7 @@
 @page "/sensors"
 @inject IDbContextFactory<GatevioDb> DbFactory
 @inject Tenant Tenant
+@inject Coverage CoverageSvc
 @implements IDisposable
 
 <PageTitle>Gatevio · Sensor fleet</PageTitle>
@@ -10,9 +11,11 @@
 <div class="content">
     <div class="grid g4">
         <div class="tile">
-            <div class="tile-label">Online</div>
-            <div class="tile-value">@_sensors.Count(s => s.Status == SensorStatus.Online)</div>
-            <div class="tile-foot">of @_sensors.Count units</div>
+            <div class="tile-label">Reporting</div>
+            <div class="tile-value">@_sensors.Count(s => Reporting(s))</div>
+            <div class="tile-foot">
+                of @_sensors.Count units@(_dark.Count > 0 ? $" · {_sensors.Count(s => !Reporting(s))} behind an open outage" : "")
+            </div>
         </div>
         <div class="tile">
             <div class="tile-label">Mean uptime · 30 d</div>
@@ -33,8 +36,10 @@
 
     <div class="note mt16">
         <strong>Why offline units still count.</strong> Each unit runs inference on device and holds
-        up to 72 hours of intervals locally. A dropped backhaul costs delivery latency, never data —
-        the buffer drains automatically once the link returns.
+        up to 72 hours of intervals locally, and the buffer drains automatically once the link
+        returns. Until it does, though, the days behind an open outage are <em>not</em> in the
+        totals: coverage drops them, the change watch skips the site, and a count report says how
+        many days are missing. A buffer that has not arrived is a promise, not a measurement.
     </div>
 
     <div class="card mt16">
@@ -58,6 +63,17 @@
                         <td class="muted small">@s.Model</td>
                         <td><a href="/sites/@s.SiteId">@s.Site?.Name</a></td>
                         <td>
+                            @if (!Reporting(s))
+                            {
+                                @* The outage record is what the counts, the change
+                                   watch and the reports all trust. A unit's own row
+                                   says it is fine because the unit says so, which is
+                                   exactly the claim an outage contradicts. *@
+                                <span class="badge crit">⬤ Not reporting</span>
+                                <div class="muted small">@_dark[s.SiteId]</div>
+                            }
+                            else
+                            {
                             @switch (s.Status)
                             {
                                 case SensorStatus.Online:
@@ -73,9 +89,12 @@
                                     <span class="badge mute">· Maintenance</span>
                                     break;
                             }
+                            }
                         </td>
-                        <td class="muted small nowrap">@Ago(s.LastSeenUtc)</td>
-                        <td class="num">@s.Uptime30Day.ToString("P1")</td>
+                        <td class="muted small nowrap">
+                            @(Reporting(s) ? Ago(s.LastSeenUtc) : "—")
+                        </td>
+                        <td class="num">@(Reporting(s) ? s.Uptime30Day.ToString("P1") : "—")</td>
                         <td class="num">
                             @if (s.PendingSyncBuckets > 0)
                             {
@@ -96,7 +115,10 @@
 
 @code {
     List<Sensor> _sensors = new();
+    Dictionary<int, string> _dark = new();
     Timer? _timer;
+
+    bool Reporting(Sensor s) => !_dark.ContainsKey(s.SiteId);
 
     protected override async Task OnInitializedAsync()
     {
@@ -118,6 +140,10 @@
             .OrderBy(s => s.Status == SensorStatus.Online ? 1 : 0)
             .ThenBy(s => s.Serial)
             .ToListAsync();
+
+        _dark = (await CoverageSvc.CurrentAsync(cu)).ToDictionary(
+            o => o.SiteId,
+            o => $"{Coverage.Describe(o.Cause)} since {SiteClock.ToLocal(o.FromUtc):d MMM HH:mm}");
     }
 
     static string Ago(DateTime utc)

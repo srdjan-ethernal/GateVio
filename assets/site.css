@@ -118,6 +118,16 @@ header.nav {
 }
 .hero-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 54px; align-items: center; }
 
+/* The hero is now one column with the walkthrough in it, so the headline is
+   capped rather than stretched across the full width of the video below it. */
+.hero-head { max-width: 72ch; margin-bottom: 34px; }
+.hero-head h1 { max-width: 20ch; }
+.video-frame { max-width: 1020px; margin: 0 auto; }
+.video-frame video.demo { display: block; width: 100%; height: auto; background: #0d1b2a; }
+.hero .hero-cta { justify-content: center; }
+/* inline-flex will not centre with auto margins, so give it a width to centre */
+.hero .hero-note { display: flex; width: fit-content; margin: 28px auto 0; }
+
 /* ---------- app preview ---------- */
 
 .frame {
@@ -298,8 +308,61 @@ footer a:hover { color: #fff; }
 .chart { width: 100%; height: auto; display: block; }
 .ct { font-size: 9px; fill: #8b97a4; font-family: system-ui, sans-serif; }
 
+/* ---------- demo request ---------- */
+
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+.ask-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 48px; align-items: start; }
+.ask-form { margin-top: 26px; max-width: 54ch; }
+.field { margin-bottom: 18px; }
+.field label {
+    display: block; font-size: 13px; font-weight: 600; color: var(--ink);
+    margin-bottom: 6px; letter-spacing: .01em;
+}
+.field input, .field select, .field textarea {
+    width: 100%; font: inherit; font-size: 15px; color: var(--ink);
+    background: #fff; border: 1px solid #cfd8e2; border-radius: 9px;
+    padding: 11px 13px; transition: border-color .12s, box-shadow .12s;
+}
+.field textarea { resize: vertical; min-height: 110px; line-height: 1.55; }
+.field input:focus, .field select:focus, .field textarea:focus {
+    outline: none; border-color: var(--c-car);
+    box-shadow: 0 0 0 3px rgba(37, 125, 224, .15);
+}
+.field input::placeholder, .field textarea::placeholder { color: #9aa7b4; }
+
+.form-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 26px; }
+.form-note { font-size: 13px; color: var(--ink-2); margin-top: 16px; max-width: 56ch; }
+.form-note.warn { color: #9a3412; font-weight: 500; }
+
+.side-card {
+    background: var(--plane); border: 1px solid var(--border);
+    border-radius: 14px; padding: 26px 26px 22px;
+}
+.side-card h3 { margin: 0 0 14px; }
+.tick { list-style: none; padding: 0; margin: 0; }
+.tick li {
+    position: relative; padding-left: 24px; margin-bottom: 14px;
+    font-size: 14px; line-height: 1.6; color: var(--ink-2);
+}
+.tick li b { color: var(--ink); }
+.tick li::before {
+    content: "✓"; position: absolute; left: 0; top: -1px;
+    color: var(--teal-ink); font-weight: 700;
+}
+.side-rule {
+    margin-top: 22px; padding: 16px 18px; border-radius: 10px;
+    background: #fff; border: 1px solid var(--border);
+    font-size: 13.5px; line-height: 1.62; color: var(--ink-2);
+}
+.side-rule b { display: block; color: var(--ink); margin-bottom: 5px; }
+
 /* ---------- responsive ---------- */
 
+@media (max-width: 900px) {
+    .ask-grid { grid-template-columns: 1fr; gap: 34px; }  /* form first, then the aside */
+}
 @media (max-width: 980px) {
     .hero-grid { grid-template-columns: 1fr; gap: 40px; }
     .c3, .c2 { grid-template-columns: 1fr; }

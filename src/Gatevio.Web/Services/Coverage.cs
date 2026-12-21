@@ -3,12 +3,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gatevio.Web.Services;
 
-public record DayCoverage(DateOnly Day, double Fraction, List<OutageCause> Causes)
+public record DayCoverage(
+    DateOnly Day, double Fraction, List<OutageCause> Causes, bool WholeDayInWindow = true)
 {
-    public bool Usable => Fraction >= Coverage.MinUsableDay;
-    public bool Total => Fraction >= 0.9999;
+    /// <summary>
+    /// Usable as one point in a daily series.
+    ///
+    /// Two conditions, and they are not the same question. <see cref="Fraction"/>
+    /// asks how much of this day's time inside the window was measured — that is
+    /// the honest coverage figure, and a window that starts at noon is not
+    /// half-missing, it is half as long. <see cref="WholeDayInWindow"/> asks
+    /// whether the day is wholly inside the window at all, because a daily total
+    /// for six hours of a day is not comparable with one for twenty-four and
+    /// would enter a t-test as a collapse in traffic. A window cut at an
+    /// arbitrary instant — which is every window the change watch uses — has such
+    /// a day at each end.
+    /// </summary>
+    public bool Usable => WholeDayInWindow && Fraction >= Coverage.MinUsableDay;
+    public bool Total => WholeDayInWindow && Fraction >= 0.9999;
     public double MinutesLost => (1.0 - Fraction) * 24 * 60;
 }
+
+/// <summary>Row shape for the per-day bucket count. Not stored.</summary>
+public record DayBuckets(string Day, int Slots);
 
 public record WindowCoverage(
     DateTime FromUtc,
@@ -71,32 +88,61 @@ public class Coverage(IDbContextFactory<GatevioDb> dbFactory)
             .OrderBy(o => o.FromUtc)
             .ToListAsync();
 
+        // Coverage is counted from the intervals that are actually stored, not
+        // inferred from the outage log. An outage nobody recorded still leaves a
+        // hole in the data, and the log is written by people. The log is kept for
+        // the other half of the job — saying *why* a day is short — which the
+        // data alone cannot answer.
+        // Grouped in the database, with the same local-day expression the daily
+        // series uses. Computing the day key a second way in C# is how the filter
+        // and the thing it filters end up disagreeing about which day is which.
+        var counted = await db.Database
+            .SqlQueryRaw<DayBuckets>(
+                "SELECT date(BucketStartUtc, '-8 hours') AS Day, "
+              + "COUNT(DISTINCT BucketStartUtc) AS Slots FROM CountBuckets "
+              + "WHERE SiteId = {0} AND BucketStartUtc >= {1} AND BucketStartUtc < {2} "
+              + "GROUP BY Day",
+                siteId, fromUtc, toUtc)
+            .ToListAsync();
+
+        var byDay = counted
+            .Where(r => DateOnly.TryParse(r.Day, out _))
+            .ToDictionary(r => DateOnly.Parse(r.Day), r => r.Slots);
+
         var days = new List<DayCoverage>();
 
-        for (var t = fromUtc; t < toUtc; t = t.AddDays(1))
+        // Walk LOCAL days. The old loop stepped 24 hours from whatever instant the
+        // window began, so each slice straddled two local days and its label
+        // matched neither the series it was filtering nor the day a reader means.
+        var firstDay = DateOnly.FromDateTime(SiteClock.ToLocal(fromUtc));
+        var lastDay = DateOnly.FromDateTime(SiteClock.ToLocal(toUtc.AddTicks(-1)));
+
+        for (var day = firstDay; day <= lastDay; day = day.AddDays(1))
         {
-            var dayFrom = t;
-            var dayTo = t.AddDays(1) > toUtc ? toUtc : t.AddDays(1);
-            var span = (dayTo - dayFrom).TotalMinutes;
-            if (span <= 0) continue;
+            var dayStart = SiteClock.ToUtc(day.ToDateTime(TimeOnly.MinValue));
+            var dayEnd = dayStart.AddDays(1);
 
-            double lost = 0;
+            var from = dayStart > fromUtc ? dayStart : fromUtc;
+            var to = dayEnd < toUtc ? dayEnd : toUtc;
+            if (to <= from) continue;
+
+            var slots = (to - from).TotalMinutes / 15.0;
+            byDay.TryGetValue(day, out var measured);
+
             var causes = new List<OutageCause>();
-
             foreach (var o in outages)
             {
-                var start = o.FromUtc > dayFrom ? o.FromUtc : dayFrom;
-                var end = (o.ToUtc ?? toUtc) < dayTo ? (o.ToUtc ?? toUtc) : dayTo;
-                var overlap = (end - start).TotalMinutes;
-                if (overlap <= 0) continue;
-
-                lost += overlap;
-                if (!causes.Contains(o.Cause)) causes.Add(o.Cause);
+                var start = o.FromUtc > from ? o.FromUtc : from;
+                var end = (o.ToUtc ?? toUtc) < to ? (o.ToUtc ?? toUtc) : to;
+                if ((end - start).TotalMinutes > 0 && !causes.Contains(o.Cause))
+                    causes.Add(o.Cause);
             }
 
-            var fraction = Math.Clamp(1.0 - lost / span, 0, 1);
             days.Add(new DayCoverage(
-                DateOnly.FromDateTime(SiteClock.ToLocal(dayFrom)), fraction, causes));
+                day,
+                slots <= 0 ? 0 : Math.Clamp(measured / slots, 0, 1),
+                causes,
+                WholeDayInWindow: from == dayStart && to == dayEnd));
         }
 
         var fractionOverall = days.Count == 0 ? 1.0 : days.Average(d => d.Fraction);
